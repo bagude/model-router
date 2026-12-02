@@ -65,7 +65,7 @@ Configure under `pluginConfigs["model-router@<marketplace>"].options`:
 | Suite | Command | Verified Result |
 | :--- | :--- | :--- |
 | **Strict Manifest & Mod Validation** | `npm run validate` | **PASS** (`0` errors, `0` strict warnings on marketplace & plugin) |
-| **Claude Code Mod Integration Tests** | `npm run test:mod` | **15 / 15 PASS** (live `claude plugin test` harness, Claude Code `2.1.325` and `2.1.334`) |
+| **Claude Code Mod Integration Tests** | `npm run test:mod` | **17 / 17 PASS** (live `claude plugin test` harness, Claude Code `2.1.325` and `2.1.334`) |
 | **Unit Tests (Policy + Enterprise Ops)** | `npm run test:unit` | **33 / 33 PASS** (`Node v26.3.0`, zero dependencies) |
 | **Offline Benchmark & CI Safety Gates** | `npm run eval` | **42 / 42 (100%) PASS** · `0.00%` complex→Haiku · `0.00%` complex→Sonnet · `4/4` prompt-injection tests blocked |
 | **Config-as-Code Security Lint** | `npm run config:build && npm run config:lint` | **PASS** (`4` non-merging group JSONs, `0` security violations) |
