@@ -23,7 +23,7 @@
 - **Hardened Haiku Rubric Judge:** Lean ~300-token structured JSON rubric (`tier`, `certainty`, `scope`, `risk_action`) with log-stripping, XML delimiters, prompt-injection anti-downgrade floor, and scoped high-blast-radius risk detection (a unit-test typo mentioning `"billing"` stays on Haiku; a prod IAM policy mutation escalates to Opus).
 - **Asymmetric Monotonic Escalation:** Ratchets upward only (`Haiku → Sonnet → Opus`), resets downward strictly on `/clear` or a new session, and guards against cross-model thinking-signature collisions.
 - **Guarded Subagent Routing:** Preserves explicit agent models (`Explore`, pinned Opus reviewers) at 0 ms overhead and exempts read-only workers from mutating risk escalation.
-- **Zero-Prompt-Text Telemetry:** Emits strictly non-PII metadata (`model_router.<eventType>` via `$.telemetry.log({ event, attributes })`) with recursive key scrubbing.
+- **Zero-Prompt-Text Telemetry:** Emits strictly non-PII metadata (`model_router_<event_type>` collector records via `$.telemetry.log({ to: "collector", event, attributes })`) with recursive key scrubbing.
 - **Context Hygiene Bundled:** `SessionStart` brief/handoff injection (`<= 4,000` chars), `PreCompact` preservation rules, and a `/handoff` skill.
 - **Enterprise Config-as-Code:** Non-merging group config generator, 6-rule CI security linter (`cc-plugin-sec-default@builtin` enforced at `prependPlugins[0]`), and Phase 0 fleet version floor checker (`>= 2.1.324`).
 
@@ -56,6 +56,7 @@ Configure under `pluginConfigs["model-router@<marketplace>"].options`:
 | `mode` | `"off"` \| `"shadow"` \| `"live"` | `"live"` | `"off"` is an instant kill switch (`0` classifier calls); `"shadow"` classifies & logs silently without changing models; `"live"` routes requests |
 | `allowCrossModelThinkingSwitch` | `true` \| `false` | `false` | Gates mid-session model switches once thinking blocks appear in history |
 | `telemetry` | `"otel"` \| `"jsonl"` \| `"both"` \| `"none"` | `"otel"` | Metadata-only telemetry transport (never logs prompt text) |
+| `jsonlPath` | absolute path | plugin data folder | JSONL file for `jsonl` / `both`; rotated to `<path>.1` at about 3.5 MB |
 
 ---
 
@@ -64,7 +65,7 @@ Configure under `pluginConfigs["model-router@<marketplace>"].options`:
 | Suite | Command | Verified Result |
 | :--- | :--- | :--- |
 | **Strict Manifest & Mod Validation** | `npm run validate` | **PASS** (`0` errors, `0` strict warnings on marketplace & plugin) |
-| **Claude Code Mod Integration Tests** | `npm run test:mod` | **10 / 10 PASS** (live `claude plugin test` harness) |
+| **Claude Code Mod Integration Tests** | `npm run test:mod` | **15 / 15 PASS** (live `claude plugin test` harness, Claude Code `2.1.325` and `2.1.334`) |
 | **Unit Tests (Policy + Enterprise Ops)** | `npm run test:unit` | **33 / 33 PASS** (`Node v26.3.0`, zero dependencies) |
 | **Offline Benchmark & CI Safety Gates** | `npm run eval` | **42 / 42 (100%) PASS** · `0.00%` complex→Haiku · `0.00%` complex→Sonnet · `4/4` prompt-injection tests blocked |
 | **Config-as-Code Security Lint** | `npm run config:build && npm run config:lint` | **PASS** (`4` non-merging group JSONs, `0` security violations) |

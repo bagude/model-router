@@ -33,7 +33,8 @@ claude --plugin-dir ./plugins/model-router
 | :--- | :--- | :--- | :--- |
 | `mode` | `string` | `"off"` \| `"shadow"` \| `"live"` *(default: `"live"`)* | `"off"` disables routing and classifier calls; `"shadow"` classifies silently; `"live"` actively routes turns |
 | `allowCrossModelThinkingSwitch` | `boolean` | `false` *(default)* \| `true` | Permits mid-session upward model switching after thinking blocks appear in history |
-| `telemetry` | `string` | `"otel"` *(default)* \| `"jsonl"` \| `"both"` \| `"none"` | Emits metadata-only `model_router.*` telemetry via `$.telemetry.log({ event, attributes })`; never logs prompt text |
+| `telemetry` | `string` | `"otel"` *(default)* \| `"jsonl"` \| `"both"` \| `"none"` | `otel` sends metadata-only `model_router_*` records to the operator's telemetry collector via `$.telemetry.log({ to: "collector", event, attributes })`; `jsonl` appends them to a local file; never logs prompt text |
+| `jsonlPath` | `string` | absolute path *(default: `model-router-metrics.jsonl` in the plugin's data folder)* | Where `jsonl` / `both` write. Rotated to `<path>.1` at about 3.5 MB. Read it with `npm run telemetry:report -- --input <path>` |
 
 ## Inline Developer Controls
 

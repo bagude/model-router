@@ -11,7 +11,7 @@ Contributions are welcome—especially classifier rubric improvements, scrubbed 
 
 The Claude Code `2.1.333+` mod compiler enforces three strict rules inside `plugins/model-router/hooks/*.ts`:
 
-1. **Never pass `$` to helper functions:** `$` cannot be bound, passed as an argument, spread, or returned. Every engine call must be spelled literally at the hook call site (`$.model.complete(...)`, `$.ui.log(...)`, `$.telemetry.log(...)`).
+1. **Pass `$` only to top-level functions:** `$` may be passed as an argument only to a function declared at the top level of the same file (a function declaration, or a `const` bound to one) or imported from one of the module's own files. It cannot be bound to a variable, captured in a closure, spread, or returned. Engine calls are spelled `$.noun.event(...)` (`$.model.complete(...)`, `$.ui.log(...)`, `$.telemetry.log(...)`). `register.ts` routes every metric through the top-level `emit($, sinks, metric)`.
 2. **Zero `node:*` built-in imports in hooks modules:** Files imported by `hooks/register.ts` may only import relative files and `"claude-code"`. Keep hashing (`state.ts`) and telemetry sanitization (`telemetry.ts`) 100% pure JS/TS.
 3. **Declare all `pluginConfigs` keys in `plugin.json` under `userConfig`:** Undeclared options are silently stripped by Claude Code at runtime, and unset string options arrive as `""` rather than `undefined`—always normalize option strings with fallback resolvers.
 4. **Keep `hooks/*.ts` Node 26 type-stripping compatible:** Use `import type`, `const` objects + union types (no TS `enum` or constructor parameter properties), and explicit `.ts` relative extensions so both `claude plugin test` and `node --test` execute without a bundler.
