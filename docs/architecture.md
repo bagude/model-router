@@ -28,7 +28,7 @@ This document describes the hardened reference architecture implemented in this 
 | **Asymmetric Monotonic Policy** | `turn.step`, `turn.complete`, `command.run`, `config.set`, `classic.PostModelSwitch`, `session.start` (`hooks/register.ts`) | Ratchets upward only (`Haiku → Sonnet → Opus`), resets downward only on `/clear` / `/new`, enforces thinking-signature safety gate, tracks Haiku struggle loops |
 | **Guarded Subagent Router** | `tool.call` on `Agent` tool (`hooks/policy.ts`) | Preserves explicit agent `model` declarations (`Explore`, pinned Opus reviewers) at 0 ms overhead; exempts read-only workers from `risk_action → Opus` |
 | **Context Hygiene & `/handoff`** | `SessionStart` & `PreCompact` scripts + `skills/handoff/SKILL.md` | Loads project brief + latest handoff file (capped `<= 4,000` chars), guides compaction, and makes clean `/handoff` + `/clear` habitual |
-| **Zero-Prompt Telemetry** | `$.telemetry.log({ event, attributes })` (`hooks/telemetry.ts`) | Recursively strips all forbidden prompt-text keys; emits `model_router.<eventType>` metadata only |
+| **Zero-Prompt Telemetry** | `$.telemetry.log({ to: "collector", event, attributes })` (`hooks/telemetry.ts`) | Recursively strips all forbidden prompt-text keys; emits `model_router_<event_type>` collector records with snake_case metadata attributes only |
 
 ---
 
@@ -60,7 +60,9 @@ Deterministic code enforces:
 
 ### 3. Verified Claude Code `2.1.333` Runtime Constraints
 Live testing against Claude Code `2.1.333` verified four critical platform behaviors reflected in the implementation:
-- **Literal `$` call sites:** The mod static compiler forbids passing `$` to helper functions; every call must be spelled literally (`$.model.complete(...)`, `$.ui.log(...)`, `$.telemetry.log(...)`) inside each hook handler.
+- **`$` passes only to top-level functions:** The mod static compiler accepts `$` as an argument only to a function declared at the top level of the same file or imported from the module's own files; it refuses `$` bound, captured in a closure, spread or returned. Engine calls are spelled `$.noun.event(...)`.
+- **Telemetry is a collector record:** `$.telemetry.log` without `to: "collector"` is read as an Anthropic first-party row, which a third-party plugin cannot send. The event name and attribute keys must be lowercase snake_case (at most 64 chars), at most 32 attributes, and a string over 36 chars or with characters outside `[A-Za-z0-9_-]` is sent as `<REDACTED>`.
+- **No append in `$.fs`:** The JSONL sink appends by stat, read and a whole-file write conditioned on the version read (`ifVersion`), and rotates to `<path>.1` before the file nears the 4 MiB `$.fs.read` limit.
 - **Zero `node:*` imports in mods:** Hook modules can only import relative files and `"claude-code"`. Session hashing (`state.ts`) and telemetry scrubbing (`telemetry.ts`) are 100% pure JS/TS.
 - **`userConfig` declaration mandatory:** Every `pluginConfigs["model-router@..."].options` key (`mode`, `allowCrossModelThinkingSwitch`, `telemetry`) must be declared in `.claude-plugin/plugin.json` under `userConfig`, and unset string options arrive as `""` rather than `undefined`.
 - **Adaptive thinking on `claude-haiku-5-5`:** Passing `{ thinking: false }` on `turn.step` is ignored by `claude-haiku-5-5`, which may still emit adaptive thinking blocks. Accordingly, `allowCrossModelThinkingSwitch` defaults to `false`, safely deferring mid-session switches after thinking blocks appear with a `/handoff + /clear` hint rather than risking HTTP `400 Invalid signature in thinking block`.

@@ -34,19 +34,42 @@ async function consumeTurnStep($: any, event: Record<string, unknown>): Promise<
   }
 }
 
+// Claude Code 2.1.334+ hands `telemetry.log` hooks the engine's envelope for a
+// plugin's collector record (`event: 'plugin_event'`, the plugin's name in
+// `plugin_event_name`, its attributes under `plugin_attr.`); 2.1.325 hands them the
+// plugin's own arguments. Both are read back as { to, event, attributes, props }.
+function asPluginRecord(payload: any): {
+  to: unknown;
+  event: string;
+  attributes: Record<string, unknown>;
+  props: unknown;
+} {
+  const attrs = (payload?.attributes ?? {}) as Record<string, unknown>;
+  if (payload?.event === 'plugin_event' && typeof attrs.plugin_event_name === 'string') {
+    const own: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(attrs)) {
+      if (key.startsWith('plugin_attr.')) {
+        own[key.slice('plugin_attr.'.length)] = val;
+      }
+    }
+    return { to: payload.to, event: attrs.plugin_event_name, attributes: own, props: payload.props };
+  }
+  return { to: payload?.to, event: String(payload?.event ?? ''), attributes: attrs, props: payload?.props };
+}
+
 function setupCommonStubs(on: any, opts?: { skipToolCall?: boolean }) {
   const metrics: Array<{ event: string; attributes: Record<string, unknown> }> = [];
   const uiLogs: string[] = [];
+  const raw: Array<ReturnType<typeof asPluginRecord>> = [];
 
   on('ui.log', (_$: any, msg: any) => {
     uiLogs.push(String(msg));
     return { value: undefined };
   });
   on('telemetry.log', (_$: any, payload: any) => {
-    metrics.push({
-      event: String(payload?.event ?? ''),
-      attributes: (payload?.attributes ?? {}) as Record<string, unknown>,
-    });
+    const record = asPluginRecord(payload);
+    raw.push(record);
+    metrics.push({ event: record.event, attributes: record.attributes });
     return { value: undefined };
   });
   on('command.run', (_$: any, e: any) => e);
@@ -58,7 +81,7 @@ function setupCommonStubs(on: any, opts?: { skipToolCall?: boolean }) {
     on('tool.call', () => ({ result: 'ok' }));
   }
 
-  return { metrics, uiLogs };
+  return { metrics, uiLogs, raw };
 }
 
 describe('model-router plugin integration scenarios', () => {
@@ -105,7 +128,7 @@ describe('model-router plugin integration scenarios', () => {
     expect(stepEvents[0].model).toBe('haiku');
     expect(stepEvents[0].thinking).toBe(false);
     expect(
-      metrics.some((m) => m.event === 'model_router.route_decision' && m.attributes.tier === 'mechanical')
+      metrics.some((m) => m.event === 'model_router_route_decision' && m.attributes.tier === 'mechanical')
     ).toBe(true);
   });
 
@@ -179,7 +202,7 @@ describe('model-router plugin integration scenarios', () => {
     expect(
       metrics.some(
         (m) =>
-          m.event === 'model_router.route_decision' &&
+          m.event === 'model_router_route_decision' &&
           m.attributes.tier === 'complex' &&
           m.attributes.reason === 'tier_escalated'
       )
@@ -278,7 +301,7 @@ describe('model-router plugin integration scenarios', () => {
     expect(stepEvents[0].thinking).toBe(undefined);
     expect(
       metrics.some(
-        (m) => m.event === 'model_router.manual_override' && m.attributes.overrideType === 'command_model'
+        (m) => m.event === 'model_router_manual_override' && m.attributes.override_type === 'command_model'
       )
     ).toBe(true);
 
@@ -294,7 +317,7 @@ describe('model-router plugin integration scenarios', () => {
     expect(stepEvents[1].model).toBe('sonnet');
     expect(
       metrics.some(
-        (m) => m.event === 'model_router.manual_override' && m.attributes.overrideType === 'config_set'
+        (m) => m.event === 'model_router_manual_override' && m.attributes.override_type === 'config_set'
       )
     ).toBe(true);
   });
@@ -340,9 +363,9 @@ describe('model-router plugin integration scenarios', () => {
     expect(
       metrics.some(
         (m) =>
-          m.event === 'model_router.manual_override' &&
-          m.attributes.overrideType === 'inline_pin' &&
-          m.attributes.modelRequested === 'opus'
+          m.event === 'model_router_manual_override' &&
+          m.attributes.override_type === 'inline_pin' &&
+          m.attributes.model_requested === 'opus'
       )
     ).toBe(true);
 
@@ -420,7 +443,7 @@ describe('model-router plugin integration scenarios', () => {
     await consumeTurnStep($, { model: 'sonnet', messages: [] });
 
     expect(stepEvents[1].model).toBe('sonnet');
-    expect(metrics.some((m) => m.event === 'model_router.escalation_blocked_thinking')).toBe(true);
+    expect(metrics.some((m) => m.event === 'model_router_escalation_blocked_thinking')).toBe(true);
   });
 
   test('Scenario 7: guarded subagent routing preserves explicit model, assigns Explore to haiku, classifies unspecified', async ($: any, on: any) => {
@@ -640,7 +663,7 @@ describe('model-router plugin integration scenarios', () => {
     // Run /clear to reset session state
     await $.command.run({ command: 'clear', args: '' });
     expect(
-      metrics.some((m) => m.event === 'model_router.session_reset' && m.attributes.reason === 'clear')
+      metrics.some((m) => m.event === 'model_router_session_reset' && m.attributes.reason === 'clear')
     ).toBe(true);
 
     // Task 2: Mechanical -> freshly classified to Haiku with thinking disabled
@@ -649,4 +672,205 @@ describe('model-router plugin integration scenarios', () => {
     expect(stepEvents[1].model).toBe('haiku');
     expect(stepEvents[1].thinking).toBe(false);
   });
+
+  test('Scenario 11: every telemetry call is a collector record the engine accepts', async ($: any, on: any) => {
+    // Bounds from TelemetryRecordArgs in the engine's claude-code types: `to` is
+    // 'collector' (left out, a record reads as an Anthropic first-party row), the
+    // event and every attribute key are lowercase snake_case of at most 64 chars,
+    // at most 32 attributes, and a string over 36 chars or with any character but
+    // letters, digits, `_` and `-` is sent as <REDACTED>.
+    const { raw } = setupCommonStubs(on, { skipToolCall: true });
+    on('tool.call', () => ({ result: 'ok' }));
+    on('classic.PostModelSwitch', (_$: any, e: any) => e);
+    on('model.complete', () => ({
+      value: {
+        isAnswered: true,
+        text: JSON.stringify({
+          tier: 'routine',
+          certainty: 'high',
+          scope: 'multi_file',
+          risk_action: 'none',
+        }),
+      },
+    }));
+    on('turn.step', async function* (_$: any, _e: any) {
+      yield { kind: 'text', index: 0, text: 'ok' };
+      return { answer: 'ok', toolUses: [], usage: { inputTokens: 1800, outputTokens: 120 } };
+    });
+
+    await $.command.run({ command: 'clear', args: '' });
+    await $.prompt.submit({ text: 'Add a unit test for the date parser' });
+    await consumeTurnStep($, { model: 'sonnet', messages: [] });
+    await $.turn.complete({ answer: 'ok', model: 'sonnet', usage: { inputTokens: 1800 }, stepCount: 2 });
+    // Unspecified subagent: the classified branch.
+    await $.tool.call({ tool: 'Agent', input: { prompt: 'Refactor the retry helper and its tests' } });
+    // The handler that used to skip toTelemetryLogPayload.
+    await $.classic.PostModelSwitch({ model: 'opus' });
+
+    const snake = /^[a-z][a-z0-9_]{0,63}$/;
+    const events = raw.map((r) => String(r?.event));
+    expect(events.includes('model_router_route_decision')).toBe(true);
+    expect(events.includes('model_router_subagent_route')).toBe(true);
+    expect(events.includes('model_router_manual_override')).toBe(true);
+    for (const record of raw) {
+      expect(record.to).toBe('collector');
+      expect(snake.test(String(record.event))).toBe(true);
+      expect(record.props).toBe(undefined);
+      const attrs = record.attributes ?? {};
+      expect(Object.keys(attrs).length <= 32).toBe(true);
+      for (const [key, val] of Object.entries(attrs)) {
+        expect(snake.test(key)).toBe(true);
+        if (typeof val === 'string') {
+          expect(val.length <= 36 && /^[A-Za-z0-9_-]*$/.test(val)).toBe(true);
+        }
+      }
+    }
+  });
+
+  // An in-memory stand-in for the host file system, answering $.fs in its place.
+  // The engine hands hooks the host's spelling of a path (backslashes on
+  // Windows), so keys are normalized to forward slashes.
+  function fakeFs(on: any, seed: Record<string, string> = {}, opts: { interfereOnce?: string } = {}) {
+    let interfere = opts.interfereOnce;
+    const norm = (p: string) => String(p).replace(/\\/g, '/');
+    const files = new Map<string, { text: string; version: number }>();
+    const writes: Array<{ path: string; ifVersion: unknown }> = [];
+    for (const [p, text] of Object.entries(seed)) {
+      files.set(norm(p), { text, version: 1 });
+    }
+    on('fs.stat', (_$: any, e: any) => {
+      const f = files.get(norm(e.path));
+      if (!f) {
+        return { deny: `ENOENT: ${e.path}` };
+      }
+      return { value: { kind: 'file', size: f.text.length, mtimeMs: 0, isLink: false, version: f.version } };
+    });
+    on('fs.read', (_$: any, e: any) => {
+      const f = files.get(norm(e.path));
+      return f ? { value: f.text } : { deny: `ENOENT: ${e.path}` };
+    });
+    on('fs.write', (_$: any, e: any) => {
+      writes.push({ path: norm(e.path), ifVersion: e.ifVersion });
+      const key = norm(e.path);
+      const cur = files.get(key);
+      let curVersion = cur ? cur.version : 0;
+      if (interfere !== undefined && typeof e.ifVersion === 'number' && cur) {
+        // Another session appends between this caller's read and its write.
+        files.set(key, { text: cur.text + interfere, version: curVersion + 1 });
+        interfere = undefined;
+        curVersion += 1;
+      }
+      if (typeof e.ifVersion === 'number' && e.ifVersion !== curVersion) {
+        return { value: { isSet: false, version: curVersion } };
+      }
+      files.set(key, { text: e.text, version: curVersion + 1 });
+      return { value: typeof e.ifVersion === 'number' ? { isSet: true, version: curVersion + 1 } : undefined };
+    });
+    return { files, writes };
+  }
+
+  const JSONL_PATH = 'C:/metrics/model-router-metrics.jsonl';
+
+  test(
+    'Scenario 12: telemetry "jsonl" appends scrubbed lines to jsonlPath',
+    { options: { telemetry: 'jsonl', jsonlPath: JSONL_PATH } },
+    async ($: any, on: any) => {
+      const { raw } = setupCommonStubs(on);
+      const { files, writes } = fakeFs(on, { [JSONL_PATH]: '{"seed":1}' });
+      on('model.complete', () => ({
+        value: {
+          isAnswered: true,
+          text: JSON.stringify({ tier: 'routine', certainty: 'high', scope: 'local', risk_action: 'none' }),
+        },
+      }));
+      on('turn.step', async function* (_$: any, _e: any) {
+        yield { kind: 'text', index: 0, text: 'ok' };
+        return { answer: 'ok', toolUses: [], usage: { inputTokens: 900, outputTokens: 50 } };
+      });
+
+      const canary = 'CANARY_JSONL_PROMPT_5531';
+      await $.command.run({ command: 'clear', args: '' });
+      await $.prompt.submit({ text: `Add a test for ${canary}` });
+      await consumeTurnStep($, { model: 'sonnet', messages: [] });
+      await $.turn.complete({ answer: 'ok', model: 'sonnet', usage: { inputTokens: 900 }, stepCount: 1 });
+
+      // "jsonl" alone sends nothing to the collector.
+      expect(raw.length).toBe(0);
+
+      const text = files.get(JSONL_PATH)?.text ?? '';
+      expect(text.includes(canary)).toBe(false);
+      const lines = text.trim().split('\n');
+      expect(JSON.parse(lines[0] ?? '{}').seed).toBe(1);
+      const records = lines.slice(1).map((l) => JSON.parse(l));
+      const types = records.map((r) => r.eventType);
+      expect(types).toEqual(['session_reset', 'route_decision', 'turn_complete']);
+      for (const r of records) {
+        for (const k of collectKeysDeep(r)) {
+          expect(FORBIDDEN_KEYS.has(k)).toBe(false);
+        }
+      }
+    }
+  );
+
+  test(
+    'Scenario 13: the JSONL file rotates to .1 before $.fs.read would pass 4 MiB',
+    { options: { telemetry: 'jsonl', jsonlPath: JSONL_PATH } },
+    async ($: any, on: any) => {
+      setupCommonStubs(on);
+      const big = `${'x'.repeat(3_499_990)}\n`;
+      const { files, writes } = fakeFs(on, { [JSONL_PATH]: big });
+
+      await $.command.run({ command: 'clear', args: '' });
+
+      expect(files.get(`${JSONL_PATH}.1`)?.text === big).toBe(true);
+      const lines = (files.get(JSONL_PATH)?.text ?? '').trim().split('\n');
+      expect(lines.length).toBe(1);
+      expect(JSON.parse(lines[0] ?? '{}').eventType).toBe('session_reset');
+    }
+  );
+
+  test(
+    'Scenario 14: the JSONL file is created when it does not exist yet',
+    { options: { telemetry: 'both', jsonlPath: JSONL_PATH } },
+    async ($: any, on: any) => {
+      const { raw } = setupCommonStubs(on);
+      const { files, writes } = fakeFs(on);
+
+      await $.command.run({ command: 'clear', args: '' });
+      await $.command.run({ command: 'clear', args: '' });
+
+      // "both": one collector record and one JSONL line per metric.
+      expect(raw.length).toBe(2);
+      const lines = (files.get(JSONL_PATH)?.text ?? '').trim().split('\n');
+      expect(lines.map((l) => JSON.parse(l).eventType)).toEqual(['session_reset', 'session_reset']);
+    }
+  );
+
+  test(
+    'Scenario 15: a write that loses a race with another session is retried on the new content',
+    { options: { telemetry: 'jsonl', jsonlPath: JSONL_PATH } },
+    async ($: any, on: any) => {
+      setupCommonStubs(on);
+      const { files, writes } = fakeFs(
+        on,
+        { [JSONL_PATH]: '{"seed":1}\n' },
+        { interfereOnce: '{"other_session":1}\n' }
+      );
+
+      await $.command.run({ command: 'clear', args: '' });
+
+      const lines = (files.get(JSONL_PATH)?.text ?? '').trim().split('\n');
+      const conditional = writes.filter((w) => typeof w.ifVersion === 'number');
+      if (conditional.length > 0) {
+        // The engine passed the stat version through: first write missed, second landed.
+        expect(conditional.length).toBe(2);
+        expect(lines.length).toBe(3);
+        expect(JSON.parse(lines[1] ?? '{}').other_session).toBe(1);
+        expect(JSON.parse(lines[2] ?? '{}').eventType).toBe('session_reset');
+      } else {
+        // Engines that drop a hook's stat version write unconditionally.
+        expect(JSON.parse(lines[lines.length - 1] ?? '{}').eventType).toBe('session_reset');
+      }
+    }
+  );
 });

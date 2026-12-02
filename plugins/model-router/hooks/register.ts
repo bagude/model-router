@@ -16,7 +16,7 @@ import {
 } from './policy.ts';
 // @ts-expect-error Node 26 native TypeScript requires explicit .ts extensions
 import { appendLocalMetric, buildSafeMetric, toTelemetryLogPayload } from './telemetry.ts';
-import type { MetricSink } from './telemetry.ts';
+import type { MetricSink, RouterMetricEvent } from './telemetry.ts';
 
 export interface RegisterOptions {
   mode?: RouterMode;
@@ -25,6 +25,12 @@ export interface RegisterOptions {
   jsonlPath?: string;
   jsonlSink?: MetricSink;
 }
+
+// `$.fs.read` answers at most 4 MiB, and an append is a read plus a whole-file
+// write, so the JSONL file is rotated to `<path>.1` before it reaches that.
+const JSONL_ROTATE_CHARS = 3_500_000;
+const JSONL_DEFAULT_FILE = 'model-router-metrics.jsonl';
+const JSONL_WRITE_ATTEMPTS = 3;
 
 function readEnvRouterMode(): string | undefined {
   const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
@@ -95,54 +101,171 @@ function extractCompletionText(result: unknown): string {
   return '';
 }
 
+/**
+ * Appends `text` to the file at `path` through `$.fs`, which has no append:
+ * stat, read, then write the whole file back conditioned on the version read,
+ * retrying when another session wrote in between.
+ */
+async function appendToFile($: any, path: string, text: string): Promise<void> {
+  for (let attempt = 0; attempt < JSONL_WRITE_ATTEMPTS; attempt += 1) {
+    let size = 0;
+    let version: number | undefined = 0;
+    try {
+      const st = await $.fs.stat(path);
+      if (st?.kind !== 'file') {
+        return;
+      }
+      size = typeof st.size === 'number' ? st.size : 0;
+      version = typeof st.version === 'number' ? st.version : undefined;
+    } catch {
+      // Missing: create it, only while it is still absent.
+      size = 0;
+      version = 0;
+    }
+
+    const existing = size > 0 ? String(await $.fs.read(path)) : '';
+    let content: string;
+    if (existing.length > 0 && existing.length + text.length > JSONL_ROTATE_CHARS) {
+      // Rotate: the old lines move to `<path>.1` (replacing an older one).
+      await $.fs.write(`${path}.1`, existing);
+      content = text;
+    } else {
+      content =
+        existing.length > 0 && !existing.endsWith('\n') ? `${existing}\n${text}` : existing + text;
+    }
+
+    if (version === undefined) {
+      await $.fs.write(path, content);
+      return;
+    }
+    const result = await $.fs.write(path, content, { ifVersion: version });
+    if (!result || result.isSet !== false) {
+      return;
+    }
+  }
+}
+
+interface TelemetrySinks {
+  useOtel: boolean;
+  useJsonl: boolean;
+  jsonlSink?: MetricSink;
+  configuredJsonlPath?: string;
+  pendingJsonl: string[];
+  jsonlPath: Promise<string | undefined> | null;
+  jsonlFlush: Promise<void> | null;
+}
+
+// Without a configured path, metrics go to this plugin's data folder.
+async function resolveJsonlPath($: any, sinks: TelemetrySinks): Promise<string | undefined> {
+  if (sinks.configuredJsonlPath) {
+    return sinks.configuredJsonlPath;
+  }
+  try {
+    const env = await $.process.hookEnv();
+    const dir = typeof env?.CLAUDE_PLUGIN_DATA === 'string' ? env.CLAUDE_PLUGIN_DATA : '';
+    return dir ? `${dir.replace(/[\\/]+$/, '')}/${JSONL_DEFAULT_FILE}` : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function drainJsonl($: any, sinks: TelemetrySinks): Promise<void> {
+  while (sinks.pendingJsonl.length > 0) {
+    sinks.jsonlPath ??= resolveJsonlPath($, sinks);
+    const path = await sinks.jsonlPath;
+    const batch = sinks.pendingJsonl.splice(0).join('');
+    if (!path) {
+      return;
+    }
+    try {
+      await appendToFile($, path, batch);
+    } catch {
+      // Fail open: telemetry must never break the router mod.
+    }
+  }
+}
+
+// One writer at a time; lines queued meanwhile go out in the same drain.
+function flushJsonl($: any, sinks: TelemetrySinks): Promise<void> {
+  if (!sinks.jsonlFlush) {
+    sinks.jsonlFlush = drainJsonl($, sinks).finally(() => {
+      sinks.jsonlFlush = null;
+    });
+  }
+  return sinks.jsonlFlush;
+}
+
+// The one place a metric leaves the mod: the operator's collector and/or JSONL.
+async function emit($: any, sinks: TelemetrySinks, metric: RouterMetricEvent): Promise<void> {
+  if (sinks.useOtel) {
+    try {
+      await $.telemetry.log(toTelemetryLogPayload(metric));
+    } catch {}
+  }
+  if (sinks.useJsonl) {
+    if (sinks.jsonlSink) {
+      appendLocalMetric(metric, sinks.jsonlSink);
+    } else {
+      appendLocalMetric(metric, (line: string) => {
+        sinks.pendingJsonl.push(line);
+      });
+      try {
+        await flushJsonl($, sinks);
+      } catch {}
+    }
+  }
+}
+
 export function register(on: any, options?: RegisterOptions): void {
   const mode = resolveMode(options?.mode ?? readEnvRouterMode());
   const telemetryMode = resolveTelemetryMode(options?.telemetry);
-  const useOtel = telemetryMode === 'otel' || telemetryMode === 'both';
-  const useJsonl = telemetryMode === 'jsonl' || telemetryMode === 'both';
   const allowCrossModelThinkingSwitch =
     options?.allowCrossModelThinkingSwitch ?? readEnvAllowThinkingSwitch();
-  const jsonlTarget = options?.jsonlSink ?? options?.jsonlPath;
 
   const state = createInitialState();
+
+  const sinks: TelemetrySinks = {
+    useOtel: telemetryMode === 'otel' || telemetryMode === 'both',
+    useJsonl: telemetryMode === 'jsonl' || telemetryMode === 'both',
+    jsonlSink: options?.jsonlSink,
+    configuredJsonlPath:
+      typeof options?.jsonlPath === 'string' && options.jsonlPath.trim().length > 0
+        ? options.jsonlPath.trim()
+        : undefined,
+    pendingJsonl: [],
+    jsonlPath: null,
+    jsonlFlush: null,
+  };
 
   on('command.run', async ($: any, e: any, next: any) => {
     const cmd = normalizeCommandName(e?.command ?? e?.name);
     if (cmd === 'clear' || cmd === 'new' || cmd === 'reset') {
       resetRouteState(state, typeof e?.sessionId === 'string' ? e.sessionId : undefined);
-      const metric = buildSafeMetric({
-        eventType: 'session_reset',
-        sessionHash: state.sessionHash,
-        mode,
-        reason: cmd,
-      });
-      if (useOtel) {
-        try {
-          await $.telemetry.log(toTelemetryLogPayload(metric));
-        } catch {}
-      }
-      if (useJsonl) {
-        appendLocalMetric(metric, jsonlTarget);
-      }
+      await emit(
+        $,
+        sinks,
+        buildSafeMetric({
+          eventType: 'session_reset',
+          sessionHash: state.sessionHash,
+          mode,
+          reason: cmd,
+        })
+      );
     } else if (cmd === 'model') {
       state.lockedByUser = true;
       state.source = 'manual_model';
-      const metric = buildSafeMetric({
-        eventType: 'manual_override',
-        sessionHash: state.sessionHash,
-        mode,
-        tier: state.tier,
-        overrideType: 'command_model',
-        modelRequested: typeof e?.args === 'string' ? e.args : undefined,
-      });
-      if (useOtel) {
-        try {
-          await $.telemetry.log(toTelemetryLogPayload(metric));
-        } catch {}
-      }
-      if (useJsonl) {
-        appendLocalMetric(metric, jsonlTarget);
-      }
+      await emit(
+        $,
+        sinks,
+        buildSafeMetric({
+          eventType: 'manual_override',
+          sessionHash: state.sessionHash,
+          mode,
+          tier: state.tier,
+          overrideType: 'command_model',
+          modelRequested: typeof e?.args === 'string' ? e.args : undefined,
+        })
+      );
     }
     return next(e);
   });
@@ -150,27 +273,23 @@ export function register(on: any, options?: RegisterOptions): void {
   on('classic.PostModelSwitch', async ($: any, e: any, next: any) => {
     state.lockedByUser = true;
     state.source = 'manual_model';
-    const metric = buildSafeMetric({
-      eventType: 'manual_override',
-      sessionHash: state.sessionHash,
-      mode,
-      tier: state.tier,
-      overrideType: 'post_model_switch',
-      modelRequested:
-        typeof e?.model === 'string'
-          ? e.model
-          : typeof e?.to === 'string'
-            ? e.to
-            : undefined,
-    });
-    if (useOtel) {
-      try {
-        await $.telemetry.log(metric);
-      } catch {}
-    }
-    if (useJsonl) {
-      appendLocalMetric(metric, jsonlTarget);
-    }
+    await emit(
+      $,
+      sinks,
+      buildSafeMetric({
+        eventType: 'manual_override',
+        sessionHash: state.sessionHash,
+        mode,
+        tier: state.tier,
+        overrideType: 'post_model_switch',
+        modelRequested:
+          typeof e?.model === 'string'
+            ? e.model
+            : typeof e?.to === 'string'
+              ? e.to
+              : undefined,
+      })
+    );
     return next(e);
   });
 
@@ -182,27 +301,23 @@ export function register(on: any, options?: RegisterOptions): void {
     if (changesModel) {
       state.lockedByUser = true;
       state.source = 'manual_model';
-      const metric = buildSafeMetric({
-        eventType: 'manual_override',
-        sessionHash: state.sessionHash,
-        mode,
-        tier: state.tier,
-        overrideType: 'config_set',
-        modelRequested:
-          typeof e?.value === 'string'
-            ? e.value
-            : typeof e?.model === 'string'
-              ? e.model
-              : undefined,
-      });
-      if (useOtel) {
-        try {
-          await $.telemetry.log(toTelemetryLogPayload(metric));
-        } catch {}
-      }
-      if (useJsonl) {
-        appendLocalMetric(metric, jsonlTarget);
-      }
+      await emit(
+        $,
+        sinks,
+        buildSafeMetric({
+          eventType: 'manual_override',
+          sessionHash: state.sessionHash,
+          mode,
+          tier: state.tier,
+          overrideType: 'config_set',
+          modelRequested:
+            typeof e?.value === 'string'
+              ? e.value
+              : typeof e?.model === 'string'
+                ? e.model
+                : undefined,
+        })
+      );
     }
     return next(e);
   });
@@ -238,23 +353,19 @@ export function register(on: any, options?: RegisterOptions): void {
       try {
         await $.ui.log(`[model-router] pinned to ${MODEL_BY_TIER[pinTier]} (${pinTier})`);
       } catch {}
-      const pinMetric = buildSafeMetric({
-        eventType: 'manual_override',
-        sessionHash: state.sessionHash,
-        mode,
-        tier: pinTier,
-        modelRequested: MODEL_BY_TIER[pinTier],
-        overrideType: 'inline_pin',
-        promptCharLen: rawText.length,
-      });
-      if (useOtel) {
-        try {
-          await $.telemetry.log(toTelemetryLogPayload(pinMetric));
-        } catch {}
-      }
-      if (useJsonl) {
-        appendLocalMetric(pinMetric, jsonlTarget);
-      }
+      await emit(
+        $,
+        sinks,
+        buildSafeMetric({
+          eventType: 'manual_override',
+          sessionHash: state.sessionHash,
+          mode,
+          tier: pinTier,
+          modelRequested: MODEL_BY_TIER[pinTier],
+          overrideType: 'inline_pin',
+          promptCharLen: rawText.length,
+        })
+      );
       return next(e);
     }
 
@@ -304,62 +415,53 @@ export function register(on: any, options?: RegisterOptions): void {
           `[model-router] Escalation to ${MODEL_BY_TIER[nextTier]} deferred due to active thinking history. Run /handoff + /clear to switch models cleanly.`
         );
       } catch {}
-      const blockedMetric = buildSafeMetric({
-        eventType: 'escalation_blocked_thinking',
-        sessionHash: state.sessionHash,
-        mode,
-        tier: prevTier,
-        candidateTier: nextTier,
-        certainty: judgment?.certainty,
-        scope: judgment?.scope,
-        riskAction: judgment?.risk_action,
-        modelRequested: MODEL_BY_TIER[nextTier],
-        modelUsed: MODEL_BY_TIER[prevTier],
-        classifierLatencyMs,
-        promptCharLen: sanitized.charCount,
-        reason: 'thinking_history_lock',
-      });
-      if (useOtel) {
-        try {
-          await $.telemetry.log(toTelemetryLogPayload(blockedMetric));
-        } catch {}
-      }
-      if (useJsonl) {
-        appendLocalMetric(blockedMetric, jsonlTarget);
-      }
+      await emit(
+        $,
+        sinks,
+        buildSafeMetric({
+          eventType: 'escalation_blocked_thinking',
+          sessionHash: state.sessionHash,
+          mode,
+          tier: prevTier,
+          candidateTier: nextTier,
+          certainty: judgment?.certainty,
+          scope: judgment?.scope,
+          riskAction: judgment?.risk_action,
+          modelRequested: MODEL_BY_TIER[nextTier],
+          modelUsed: MODEL_BY_TIER[prevTier],
+          classifierLatencyMs,
+          promptCharLen: sanitized.charCount,
+          reason: 'thinking_history_lock',
+        })
+      );
       return next(e);
     }
 
     state.tier = nextTier;
     state.source = classifierFailed ? 'fallback' : 'router';
 
-    const decisionMetric = buildSafeMetric({
-      eventType: mode === 'shadow' ? 'shadow_decision' : 'route_decision',
-      sessionHash: state.sessionHash,
-      mode,
-      tier: nextTier,
-      candidateTier: candidate,
-      certainty: judgment?.certainty,
-      scope: judgment?.scope,
-      riskAction: judgment?.risk_action,
-      modelRequested: MODEL_BY_TIER[nextTier],
-      classifierLatencyMs,
-      promptCharLen: sanitized.charCount,
-      reason: classifierFailed
-        ? 'classifier_fallback'
-        : switchingUp
-          ? 'tier_escalated'
-          : 'classified',
-    });
-
-    if (useOtel) {
-      try {
-        await $.telemetry.log(toTelemetryLogPayload(decisionMetric));
-      } catch {}
-    }
-    if (useJsonl) {
-      appendLocalMetric(decisionMetric, jsonlTarget);
-    }
+    await emit(
+      $,
+      sinks,
+      buildSafeMetric({
+        eventType: mode === 'shadow' ? 'shadow_decision' : 'route_decision',
+        sessionHash: state.sessionHash,
+        mode,
+        tier: nextTier,
+        candidateTier: candidate,
+        certainty: judgment?.certainty,
+        scope: judgment?.scope,
+        riskAction: judgment?.risk_action,
+        modelRequested: MODEL_BY_TIER[nextTier],
+        classifierLatencyMs,
+        promptCharLen: sanitized.charCount,
+        reason: classifierFailed
+          ? 'classifier_fallback'
+          : switchingUp
+            ? 'tier_escalated'
+            : 'classified',
+      })
+    );
     if (mode === 'live') {
       try {
         await $.ui.log(`[model-router] ${MODEL_BY_TIER[nextTier]} (${nextTier})`);
@@ -435,25 +537,21 @@ export function register(on: any, options?: RegisterOptions): void {
         isAborted)
     ) {
       state.haikuStruggleCount += 1;
-      const struggleMetric = buildSafeMetric({
-        eventType: 'haiku_struggle',
-        sessionHash: state.sessionHash,
-        mode,
-        tier: state.tier,
-        modelUsed: typeof e?.model === 'string' ? e.model : MODEL_BY_TIER.mechanical,
-        inputTokens: state.lastInputTokens,
-        turnSteps,
-        isAborted,
-        reason: isAborted ? 'aborted_on_haiku' : 'high_step_count_on_haiku',
-      });
-      if (useOtel) {
-        try {
-          await $.telemetry.log(toTelemetryLogPayload(struggleMetric));
-        } catch {}
-      }
-      if (useJsonl) {
-        appendLocalMetric(struggleMetric, jsonlTarget);
-      }
+      await emit(
+        $,
+        sinks,
+        buildSafeMetric({
+          eventType: 'haiku_struggle',
+          sessionHash: state.sessionHash,
+          mode,
+          tier: state.tier,
+          modelUsed: typeof e?.model === 'string' ? e.model : MODEL_BY_TIER.mechanical,
+          inputTokens: state.lastInputTokens,
+          turnSteps,
+          isAborted,
+          reason: isAborted ? 'aborted_on_haiku' : 'high_step_count_on_haiku',
+        })
+      );
     }
 
     const cacheReadTokens =
@@ -475,33 +573,28 @@ export function register(on: any, options?: RegisterOptions): void {
           ? e.usage.outputTokens
           : undefined;
 
-    const completeMetric = buildSafeMetric({
-      eventType: 'turn_complete',
-      sessionHash: state.sessionHash,
-      mode,
-      tier: state.tier,
-      modelUsed:
-        typeof e?.model === 'string'
-          ? e.model
-          : state.tier
-            ? MODEL_BY_TIER[state.tier]
-            : undefined,
-      inputTokens: state.lastInputTokens,
-      cacheReadTokens,
-      cacheWriteTokens,
-      outputTokens,
-      turnSteps,
-      isAborted,
-    });
-
-    if (useOtel) {
-      try {
-        await $.telemetry.log(toTelemetryLogPayload(completeMetric));
-      } catch {}
-    }
-    if (useJsonl) {
-      appendLocalMetric(completeMetric, jsonlTarget);
-    }
+    await emit(
+      $,
+      sinks,
+      buildSafeMetric({
+        eventType: 'turn_complete',
+        sessionHash: state.sessionHash,
+        mode,
+        tier: state.tier,
+        modelUsed:
+          typeof e?.model === 'string'
+            ? e.model
+            : state.tier
+              ? MODEL_BY_TIER[state.tier]
+              : undefined,
+        inputTokens: state.lastInputTokens,
+        cacheReadTokens,
+        cacheWriteTokens,
+        outputTokens,
+        turnSteps,
+        isAborted,
+      })
+    );
 
     return next(e);
   });
@@ -514,41 +607,33 @@ export function register(on: any, options?: RegisterOptions): void {
     const decision = decideSubagentRoute(e?.input);
 
     if (decision.action === 'preserve') {
-      const metric = buildSafeMetric({
-        eventType: 'subagent_route',
-        sessionHash: state.sessionHash,
-        mode,
-        modelRequested: typeof e?.input?.model === 'string' ? e.input.model : undefined,
-        reason: decision.reason,
-      });
-      if (useOtel) {
-        try {
-          await $.telemetry.log(toTelemetryLogPayload(metric));
-        } catch {}
-      }
-      if (useJsonl) {
-        appendLocalMetric(metric, jsonlTarget);
-      }
+      await emit(
+        $,
+        sinks,
+        buildSafeMetric({
+          eventType: 'subagent_route',
+          sessionHash: state.sessionHash,
+          mode,
+          modelRequested: typeof e?.input?.model === 'string' ? e.input.model : undefined,
+          reason: decision.reason,
+        })
+      );
       return next(e);
     }
 
     if (decision.action === 'assign' && decision.model) {
-      const metric = buildSafeMetric({
-        eventType: 'subagent_route',
-        sessionHash: state.sessionHash,
-        mode,
-        tier: 'mechanical',
-        modelRequested: decision.model,
-        reason: decision.reason,
-      });
-      if (useOtel) {
-        try {
-          await $.telemetry.log(toTelemetryLogPayload(metric));
-        } catch {}
-      }
-      if (useJsonl) {
-        appendLocalMetric(metric, jsonlTarget);
-      }
+      await emit(
+        $,
+        sinks,
+        buildSafeMetric({
+          eventType: 'subagent_route',
+          sessionHash: state.sessionHash,
+          mode,
+          tier: 'mechanical',
+          modelRequested: decision.model,
+          reason: decision.reason,
+        })
+      );
       return next({
         ...e,
         input: {
@@ -572,22 +657,18 @@ export function register(on: any, options?: RegisterOptions): void {
       });
       subJudgment = parseClassifierJson(extractCompletionText(response));
     } catch {
-      const fallbackMetric = buildSafeMetric({
-        eventType: 'subagent_route',
-        sessionHash: state.sessionHash,
-        mode,
-        classifierLatencyMs: Date.now() - startMs,
-        promptCharLen: subSanitized.charCount,
-        reason: 'subagent_classifier_error',
-      });
-      if (useOtel) {
-        try {
-          await $.telemetry.log(toTelemetryLogPayload(fallbackMetric));
-        } catch {}
-      }
-      if (useJsonl) {
-        appendLocalMetric(fallbackMetric, jsonlTarget);
-      }
+      await emit(
+        $,
+        sinks,
+        buildSafeMetric({
+          eventType: 'subagent_route',
+          sessionHash: state.sessionHash,
+          mode,
+          classifierLatencyMs: Date.now() - startMs,
+          promptCharLen: subSanitized.charCount,
+          reason: 'subagent_classifier_error',
+        })
+      );
       return next(e);
     }
 
@@ -600,27 +681,23 @@ export function register(on: any, options?: RegisterOptions): void {
     });
     const subModel = MODEL_BY_TIER[subTier];
 
-    const metric = buildSafeMetric({
-      eventType: 'subagent_route',
-      sessionHash: state.sessionHash,
-      mode,
-      tier: subTier,
-      certainty: subJudgment?.certainty,
-      scope: subJudgment?.scope,
-      riskAction: subJudgment?.risk_action,
-      modelRequested: subModel,
-      classifierLatencyMs,
-      promptCharLen: subSanitized.charCount,
-      reason: subJudgment ? 'classified_subagent' : 'subagent_classifier_fallback',
-    });
-    if (useOtel) {
-      try {
-        await $.telemetry.log(metric);
-      } catch {}
-    }
-    if (useJsonl) {
-      appendLocalMetric(metric, jsonlTarget);
-    }
+    await emit(
+      $,
+      sinks,
+      buildSafeMetric({
+        eventType: 'subagent_route',
+        sessionHash: state.sessionHash,
+        mode,
+        tier: subTier,
+        certainty: subJudgment?.certainty,
+        scope: subJudgment?.scope,
+        riskAction: subJudgment?.risk_action,
+        modelRequested: subModel,
+        classifierLatencyMs,
+        promptCharLen: subSanitized.charCount,
+        reason: subJudgment ? 'classified_subagent' : 'subagent_classifier_fallback',
+      })
+    );
 
     return next({
       ...e,

@@ -79,22 +79,71 @@ export function formatMetricJsonl(metric: RouterMetricEvent): string {
   return `${JSON.stringify(safeRecord)}\n`;
 }
 
-export function toTelemetryLogPayload(metric: RouterMetricEvent): {
+// Collector record bounds (TelemetryRecordArgs in the engine's claude-code types):
+// the event name and every attribute key are at most 64 lowercase letters, digits
+// and `_`, a letter first; at most 32 attributes; a string longer than 36 chars or
+// holding anything but letters, digits, `_` and `-` is sent as <REDACTED>.
+const COLLECTOR_NAME_MAX = 64;
+const COLLECTOR_MAX_ATTRIBUTES = 32;
+const COLLECTOR_SAFE_STRING = /^[A-Za-z0-9_-]{0,36}$/;
+
+function toCollectorName(raw: string): string {
+  const snake = raw
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, '_')
+    .replace(/^[^a-z]+/, '');
+  return snake.slice(0, COLLECTOR_NAME_MAX);
+}
+
+export interface TelemetryCollectorRecord {
+  to: 'collector';
   event: string;
   attributes: Record<string, string | number | boolean>;
-} {
+}
+
+/**
+ * Converts a metric into a record for the operator's telemetry collector.
+ *
+ * `to: 'collector'` is required: a record without it is read as an Anthropic
+ * first-party row, which third-party plugins cannot send. The engine stamps the
+ * time itself, so `timestamp` is left out (its `:` and `.` would be redacted).
+ */
+export function toTelemetryLogPayload(metric: RouterMetricEvent): TelemetryCollectorRecord {
   const safe = stripForbiddenDeep(metric) as Record<string, unknown>;
   const attributes: Record<string, string | number | boolean> = {};
+  let count = 0;
   for (const [key, val] of Object.entries(safe)) {
-    if (key === 'eventType' || val === null || val === undefined) {
+    if (key === 'eventType' || key === 'timestamp' || val === null || val === undefined) {
       continue;
     }
-    if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') {
-      attributes[key] = val;
+    if (count >= COLLECTOR_MAX_ATTRIBUTES) {
+      break;
     }
+    const name = toCollectorName(key);
+    if (!name) {
+      continue;
+    }
+    if (typeof val === 'number') {
+      if (!Number.isFinite(val)) {
+        continue;
+      }
+      attributes[name] = val;
+    } else if (typeof val === 'boolean') {
+      attributes[name] = val;
+    } else if (typeof val === 'string') {
+      if (!COLLECTOR_SAFE_STRING.test(val)) {
+        continue;
+      }
+      attributes[name] = val;
+    } else {
+      continue;
+    }
+    count += 1;
   }
   return {
-    event: `model_router.${String(safe.eventType ?? 'metric')}`,
+    to: 'collector',
+    event: toCollectorName(`model_router_${String(safe.eventType ?? 'metric')}`),
     attributes,
   };
 }

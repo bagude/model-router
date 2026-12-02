@@ -33,6 +33,12 @@
       "title": "Telemetry Mode",
       "description": "Metadata-only telemetry sink: otel, jsonl, both, or none. Never emits prompt text.",
       "sensitive": false
+    },
+    "jsonlPath": {
+      "type": "string",
+      "title": "JSONL Metrics Path",
+      "description": "Absolute path of the JSONL metrics file when telemetry is jsonl or both. Empty: model-router-metrics.jsonl in the plugin's data folder.",
+      "sensitive": false
     }
   }
 }
