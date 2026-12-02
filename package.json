@@ -1,0 +1,23 @@
+{
+  "name": "model-router",
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "description": "Open-source Claude Code model routing plugin, Enterprise managed-settings config-as-code, offline benchmark suite, and live Phase 0 verification harness.",
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "scripts": {
+    "test:unit": "node --test plugins/model-router/tests/policy.unit.mjs infra/managed-settings/managed-settings.test.mjs",
+    "test:mod": "claude plugin test plugins/model-router",
+    "validate": "claude plugin validate --strict . && claude plugin validate --strict plugins/model-router",
+    "config:build": "node infra/managed-settings/render.mjs",
+    "config:check": "node infra/managed-settings/render.mjs --check",
+    "config:lint": "node infra/managed-settings/lint.mjs",
+    "fleet:check": "node infra/managed-settings/check-fleet.mjs",
+    "eval": "node evals/run-eval.mjs",
+    "telemetry:report": "node evals/telemetry-export.mjs",
+    "spike:live": "node evals/phase0-live-spike.mjs",
+    "ci": "npm run test:unit && npm run config:build && npm run config:lint && npm run eval && npm run telemetry:report -- --demo"
+  }
+}

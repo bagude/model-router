@@ -1,0 +1,11 @@
+{
+  "managedSettingsPolicy": {
+    "group": "everyone-else",
+    "rolloutPhase": "phase-2-admin-baseline",
+    "description": "Phase 2 Admin Baseline: org security guard enforced with allowManagedModsOnly=true; router plugin is not enabled."
+  },
+  "prependPlugins": [
+    "cc-plugin-sec-default@builtin"
+  ],
+  "enabledPlugins": {}
+}

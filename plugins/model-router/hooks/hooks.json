@@ -1,0 +1,30 @@
+{
+  "description": "Model routing module hook plus SessionStart brief/handoff loader and PreCompact preservation guardrails.",
+  "modules": [
+    "register.ts"
+  ],
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/session-start.mjs\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/pre-compact.mjs\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

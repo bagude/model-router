@@ -1,0 +1,4 @@
+node_modules/
+infra/managed-settings/dist/
+*.log
+.claude/handoff/

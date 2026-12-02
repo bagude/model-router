@@ -1,0 +1,15 @@
+{
+  "policy": "Claude Enterprise server-managed group settings do NOT merge at runtime. When a user belongs to multiple groups, the highest-precedence group listed below wins completely.",
+  "precedence": [
+    "pilot-live",
+    "pilot-shadow",
+    "prod-rollout",
+    "everyone-else"
+  ],
+  "notes": {
+    "pilot-live": "Rank 1 (highest) - Phase 4 active live routing pilot overrides shadow and prod groups.",
+    "pilot-shadow": "Rank 2 - Phase 3 shadow telemetry pilot overrides prod and baseline.",
+    "prod-rollout": "Rank 3 - Phase 5 staged production rollout pinned to immutable semver tags.",
+    "everyone-else": "Rank 4 (lowest) - Phase 2 baseline fallback for all other users."
+  }
+}

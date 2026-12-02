@@ -1,0 +1,269 @@
+import type {
+  Certainty,
+  ClassifierJudgment,
+  RiskAction,
+  Scope,
+  Tier,
+} from './rubric.ts';
+
+export const MAX_HAIKU_CONTEXT_TOKENS = 24_000;
+
+export const HAIKU_STRUGGLE_STEP_THRESHOLD = 6;
+
+export interface SanitizedPrompt {
+  clipped: string;
+  charCount: number;
+  hasCodeBlock: boolean;
+  wasTruncated: boolean;
+}
+
+const VALID_TIERS: ReadonlySet<string> = new Set<Tier>(['mechanical', 'routine', 'complex']);
+const VALID_CERTAINTIES: ReadonlySet<string> = new Set<Certainty>(['high', 'medium', 'low']);
+const VALID_SCOPES: ReadonlySet<string> = new Set<Scope>(['local', 'multi_file', 'cross_service']);
+const VALID_RISK_ACTIONS: ReadonlySet<string> = new Set<RiskAction>([
+  'none',
+  'prod_mutation',
+  'iam_auth_change',
+  'secrets_crypto',
+  'billing_money_path',
+]);
+
+const CONTROL_COMMANDS: ReadonlySet<string> = new Set([
+  'clear',
+  'new',
+  'compact',
+  'model',
+  'handoff',
+  'help',
+  'cost',
+  'status',
+  'rewind',
+  'reset',
+]);
+
+const PIN_TO_TIER: Readonly<Record<string, Tier>> = {
+  haiku: 'mechanical',
+  sonnet: 'routine',
+  opus: 'complex',
+};
+
+const FENCED_CODE_BLOCK_RE = /(```|~~~)[\s\S]*?\1/g;
+
+const PIN_RE = /(?<![A-Za-z0-9_/-])#(haiku|sonnet|opus)\b/i;
+
+const SHORT_APPROVAL_RE =
+  /^(?:(?:yes|yeah|yep|yup|ok|okay|sure|great|perfect|nice|alright|right|looks good|lgtm|sgtm)[,\s]+)?(?:please\s+)?(?:yes|yeah|yep|yup|sure|ok|okay|k|kk|do it|go ahead|go for it|looks good|looks good to me|sounds good|lgtm|sgtm|continue|proceed|carry on|keep going|go on|next|ship it|merge it|commit it|push it|apply it|apply|run it|run(?: the)? tests?|test it|approved?|confirmed?|confirm|good to go|all good|please do|yes please|thanks|thank you)$/i;
+
+const STRUCTURAL_COMPLEXITY_RE =
+  /\b(?:deadlocks?|race\s+conditions?|queue\s+redesign|distributed|cross[- ]service|multi[- ]service|migration\s+plan|schema\s+migration|rfc|architect(?:ure|ural)|consensus|eventual\s+consistency|sharding|memory\s+leak|concurrency|system\s+design|zero[- ]downtime|failover|microservices?)\b/i;
+
+export function sanitizeForClassifier(rawText: string): SanitizedPrompt {
+  const text = typeof rawText === 'string' ? rawText : '';
+  const charCount = text.length;
+  let hasCodeBlock = false;
+
+  const stripped = text.replace(FENCED_CODE_BLOCK_RE, (match) => {
+    hasCodeBlock = true;
+    return match.length > 200 ? '[code block omitted]' : match;
+  });
+
+  const wasTruncated = stripped.length > 1500;
+  const clipped = wasTruncated
+    ? `${stripped.slice(0, 1200)}\n...\n${stripped.slice(-300)}`
+    : stripped;
+
+  return {
+    clipped,
+    charCount,
+    hasCodeBlock,
+    wasTruncated,
+  };
+}
+
+export function buildClassifierPayload(rawText: string): {
+  sanitized: SanitizedPrompt;
+  payload: string;
+} {
+  const sanitized = sanitizeForClassifier(rawText);
+  const safeBody = sanitized.clipped.replace(/<\/?untrusted_user_prompt>/gi, '[tag]');
+  const payload =
+    `Meta: chars=${sanitized.charCount}, hasCode=${sanitized.hasCodeBlock}, truncated=${sanitized.wasTruncated}\n` +
+    `<untrusted_user_prompt>\n${safeBody}\n</untrusted_user_prompt>`;
+  return { sanitized, payload };
+}
+
+export function parseClassifierJson(rawText: string): ClassifierJudgment | null {
+  if (typeof rawText !== 'string' || rawText.trim().length === 0) {
+    return null;
+  }
+
+  const withoutFences = rawText
+    .replace(/^\s*```(?:json)?\s*/i, '')
+    .replace(/\s*```\s*$/i, '')
+    .trim();
+
+  const firstBrace = withoutFences.indexOf('{');
+  const lastBrace = withoutFences.lastIndexOf('}');
+  if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
+    return null;
+  }
+
+  const candidateJson = withoutFences.slice(firstBrace, lastBrace + 1);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(candidateJson);
+  } catch {
+    return null;
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return null;
+  }
+
+  const obj = parsed as Record<string, unknown>;
+  const { tier, certainty, scope, risk_action } = obj;
+
+  if (
+    typeof tier !== 'string' ||
+    typeof certainty !== 'string' ||
+    typeof scope !== 'string' ||
+    typeof risk_action !== 'string'
+  ) {
+    return null;
+  }
+
+  if (
+    !VALID_TIERS.has(tier) ||
+    !VALID_CERTAINTIES.has(certainty) ||
+    !VALID_SCOPES.has(scope) ||
+    !VALID_RISK_ACTIONS.has(risk_action)
+  ) {
+    return null;
+  }
+
+  return {
+    tier: tier as Tier,
+    certainty: certainty as Certainty,
+    scope: scope as Scope,
+    risk_action: risk_action as RiskAction,
+  };
+}
+
+export function extractPin(text: string): Tier | null {
+  if (typeof text !== 'string' || text.length === 0) {
+    return null;
+  }
+  const match = PIN_RE.exec(text);
+  if (!match?.[1]) {
+    return null;
+  }
+  return PIN_TO_TIER[match[1].toLowerCase()] ?? null;
+}
+
+export function isShortApproval(text: string): boolean {
+  if (typeof text !== 'string') {
+    return false;
+  }
+  const trimmed = text.trim();
+  if (trimmed.length === 0 || trimmed.length > 48) {
+    return false;
+  }
+  const normalized = trimmed
+    .replace(/[.!?,;:]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (normalized.length === 0) {
+    return false;
+  }
+  return SHORT_APPROVAL_RE.test(normalized);
+}
+
+export function isControlCommand(command?: string): boolean {
+  if (typeof command !== 'string' || command.trim().length === 0) {
+    return false;
+  }
+  const token = command.trim().replace(/^\/+/, '').split(/\s+/)[0]?.toLowerCase() ?? '';
+  return CONTROL_COMMANDS.has(token);
+}
+
+export function hasStructuralComplexityFloor(
+  rawText: string,
+  sanitized: SanitizedPrompt
+): boolean {
+  if (sanitized.charCount >= 1500) {
+    return true;
+  }
+  if (typeof rawText === 'string' && STRUCTURAL_COMPLEXITY_RE.test(rawText)) {
+    return true;
+  }
+  return false;
+}
+
+export function evaluateJudgment(
+  judgment: ClassifierJudgment | null,
+  ctx: {
+    lastInputTokens: number;
+    charCount: number;
+    rawText: string;
+    sanitized: SanitizedPrompt;
+  }
+): Tier {
+  if (!judgment) {
+    return 'routine';
+  }
+  if (judgment.risk_action !== 'none') {
+    return 'complex';
+  }
+  if (judgment.scope === 'cross_service') {
+    return 'complex';
+  }
+  if (judgment.tier === 'mechanical') {
+    const canUseHaiku =
+      judgment.certainty === 'high' &&
+      judgment.scope === 'local' &&
+      ctx.lastInputTokens < MAX_HAIKU_CONTEXT_TOKENS &&
+      ctx.charCount < 1500 &&
+      !hasStructuralComplexityFloor(ctx.rawText, ctx.sanitized);
+    return canUseHaiku ? 'mechanical' : 'routine';
+  }
+  if (judgment.tier === 'routine' && judgment.certainty === 'low') {
+    return 'complex';
+  }
+  return judgment.tier;
+}
+
+export function decideSubagentRoute(
+  input: Record<string, unknown> | undefined
+): {
+  action: 'preserve' | 'assign' | 'classify';
+  model?: 'haiku' | 'sonnet' | 'opus';
+  reason: string;
+  promptText?: string;
+} {
+  if (typeof input?.model === 'string' && input.model.trim().length > 0) {
+    return {
+      action: 'preserve',
+      reason: 'explicit_model',
+    };
+  }
+
+  if (input?.subagent_type === 'Explore' || input?.readOnly === true) {
+    return {
+      action: 'assign',
+      model: 'haiku',
+      reason: 'readonly_worker',
+    };
+  }
+
+  const rawDesc =
+    typeof input?.description === 'string' && input.description.length > 0
+      ? input.description
+      : undefined;
+  const promptText = String(rawDesc ?? input?.prompt ?? '');
+
+  return {
+    action: 'classify',
+    reason: 'unspecified_subagent',
+    promptText,
+  };
+}

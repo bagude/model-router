@@ -1,0 +1,33 @@
+{
+  "managedSettingsPolicy": {
+    "group": "prod-rollout",
+    "rolloutPhase": "phase-5-prod-rollout",
+    "description": "Phase 5 Production Rollout: model-router pinned to immutable semver tag v0.1.0 with autoUpdate disabled and live routing enabled."
+  },
+  "extraKnownMarketplaces": {
+    "model-router-prod": {
+      "source": {
+        "source": "github",
+        "repo": "org/model-router",
+        "ref": "v0.1.0"
+      },
+      "autoUpdate": false
+    }
+  },
+  "enabledPlugins": {
+    "model-router@model-router-prod": true
+  },
+  "prependPlugins": [
+    "cc-plugin-sec-default@builtin",
+    "model-router@model-router-prod"
+  ],
+  "pluginConfigs": {
+    "model-router@model-router-prod": {
+      "options": {
+        "mode": "live",
+        "allowCrossModelThinkingSwitch": false,
+        "telemetry": "otel"
+      }
+    }
+  }
+}

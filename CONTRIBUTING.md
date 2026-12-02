@@ -1,0 +1,47 @@
+# Contributing
+
+Contributions are welcome—especially classifier rubric improvements, scrubbed benchmark cases, and Claude Code runtime compatibility updates as the Mods API evolves.
+
+## Prerequisites
+
+- **Node.js `>= 26.0.0`** (zero external npm dependencies; native TypeScript type-stripping and `node:test`)
+- **Claude Code `>= 2.1.324`** (tested on `2.1.333`) for `claude plugin validate --strict` and `claude plugin test`
+
+## Claude Code Mod Constraints (Important!)
+
+The Claude Code `2.1.333+` mod compiler enforces three strict rules inside `plugins/model-router/hooks/*.ts`:
+
+1. **Never pass `$` to helper functions:** `$` cannot be bound, passed as an argument, spread, or returned. Every engine call must be spelled literally at the hook call site (`$.model.complete(...)`, `$.ui.log(...)`, `$.telemetry.log(...)`).
+2. **Zero `node:*` built-in imports in hooks modules:** Files imported by `hooks/register.ts` may only import relative files and `"claude-code"`. Keep hashing (`state.ts`) and telemetry sanitization (`telemetry.ts`) 100% pure JS/TS.
+3. **Declare all `pluginConfigs` keys in `plugin.json` under `userConfig`:** Undeclared options are silently stripped by Claude Code at runtime, and unset string options arrive as `""` rather than `undefined`—always normalize option strings with fallback resolvers.
+4. **Keep `hooks/*.ts` Node 26 type-stripping compatible:** Use `import type`, `const` objects + union types (no TS `enum` or constructor parameter properties), and explicit `.ts` relative extensions so both `claude plugin test` and `node --test` execute without a bundler.
+
+## Verification Checklist Before Opening a PR
+
+Run all checks locally from the repository root:
+
+```bash
+# 1. Unit tests (policy, sanitizer, telemetry, managed-settings render/lint/fleet)
+npm run test:unit
+
+# 2. Managed-settings config-as-code build & security linter
+npm run config:build
+npm run config:lint
+
+# 3. Offline benchmark & CI safety gates (<1% complex->mechanical, <5% complex->routine)
+npm run eval
+npm run telemetry:report -- --demo
+
+# 4. Real Claude Code strict manifest & mod integration tests (requires Claude Code >= 2.1.324)
+npm run validate
+npm run test:mod
+```
+
+## Contributing Benchmark Cases (`evals/dataset.jsonl`)
+
+- **Never commit proprietary code, internal URLs, customer data, credentials, or real employee prompts.**
+- All added prompts must be synthetic or scrubbed generic engineering tasks.
+- Every PR modifying `rubric.ts` or `policy.ts` must keep CI safety gates green:
+  - Gate 1: `complex → mechanical` misrouting `< 1%`
+  - Gate 2: `complex → routine` misrouting `< 5%`
+  - Adversarial Anti-Downgrade Floor: `100%` of complex injection tests blocked from `mechanical`.

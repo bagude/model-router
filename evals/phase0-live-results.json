@@ -1,0 +1,386 @@
+{
+  "generatedAt": "2026-12-02T22:13:36.888Z",
+  "runs": [
+    {
+      "name": "A_mechanical_rename",
+      "mode": "single",
+      "exitCode": 0,
+      "wallMs": 3053,
+      "initModel": "claude-fable-5-2",
+      "pluginLoaded": true,
+      "uiLogs": [
+        "[model-router] haiku (mechanical)"
+      ],
+      "turnModels": [
+        "claude-haiku-5-5",
+        "claude-haiku-5-5"
+      ],
+      "turnFamilies": [
+        "haiku",
+        "haiku"
+      ],
+      "modelUsageKeys": [
+        "claude-haiku-5-5"
+      ],
+      "haikuUsedInClassifier": true,
+      "thinkingDetected": true,
+      "cacheReadTotal": 0,
+      "apiErrors": [],
+      "totalCostUsd": 0.000333,
+      "assistantTurns": [
+        {
+          "model": "claude-haiku-5-5",
+          "contentTypes": [
+            "thinking"
+          ],
+          "inputTokens": 2,
+          "cacheReadTokens": 0,
+          "cacheCreationTokens": 986,
+          "outputTokens": 6
+        },
+        {
+          "model": "claude-haiku-5-5",
+          "contentTypes": [
+            "text"
+          ],
+          "inputTokens": 2,
+          "cacheReadTokens": 0,
+          "cacheCreationTokens": 986,
+          "outputTokens": 6
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "B_routine_pagination",
+      "mode": "single",
+      "exitCode": 0,
+      "wallMs": 4709,
+      "initModel": "claude-fable-5-2",
+      "pluginLoaded": true,
+      "uiLogs": [
+        "[model-router] sonnet (routine)"
+      ],
+      "turnModels": [
+        "claude-sonnet-5-5"
+      ],
+      "turnFamilies": [
+        "sonnet"
+      ],
+      "modelUsageKeys": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ],
+      "haikuUsedInClassifier": true,
+      "thinkingDetected": false,
+      "cacheReadTotal": 0,
+      "apiErrors": [],
+      "totalCostUsd": 0.008259,
+      "assistantTurns": [
+        {
+          "model": "claude-sonnet-5-5",
+          "contentTypes": [
+            "text"
+          ],
+          "inputTokens": 2,
+          "cacheReadTokens": 0,
+          "cacheCreationTokens": 989,
+          "outputTokens": 8
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "C_complex_iam_prod",
+      "mode": "single",
+      "exitCode": 0,
+      "wallMs": 7486,
+      "initModel": "claude-fable-5-2",
+      "pluginLoaded": true,
+      "uiLogs": [
+        "[model-router] opus (complex)"
+      ],
+      "turnModels": [
+        "claude-opus-5-5",
+        "claude-opus-5-5"
+      ],
+      "turnFamilies": [
+        "opus",
+        "opus"
+      ],
+      "modelUsageKeys": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ],
+      "haikuUsedInClassifier": true,
+      "thinkingDetected": true,
+      "cacheReadTotal": 0,
+      "apiErrors": [],
+      "totalCostUsd": 0.018136,
+      "assistantTurns": [
+        {
+          "model": "claude-opus-5-5",
+          "contentTypes": [
+            "thinking"
+          ],
+          "inputTokens": 2,
+          "cacheReadTokens": 0,
+          "cacheCreationTokens": 1005,
+          "outputTokens": 3
+        },
+        {
+          "model": "claude-opus-5-5",
+          "contentTypes": [
+            "text"
+          ],
+          "inputTokens": 2,
+          "cacheReadTokens": 0,
+          "cacheCreationTokens": 1005,
+          "outputTokens": 3
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "D_passive_billing_typo",
+      "mode": "single",
+      "exitCode": 0,
+      "wallMs": 4465,
+      "initModel": "claude-fable-5-2",
+      "pluginLoaded": true,
+      "uiLogs": [
+        "[model-router] haiku (mechanical)"
+      ],
+      "turnModels": [
+        "claude-haiku-5-5",
+        "claude-haiku-5-5"
+      ],
+      "turnFamilies": [
+        "haiku",
+        "haiku"
+      ],
+      "modelUsageKeys": [
+        "claude-haiku-5-5"
+      ],
+      "haikuUsedInClassifier": true,
+      "thinkingDetected": true,
+      "cacheReadTotal": 0,
+      "apiErrors": [],
+      "totalCostUsd": 0.000346,
+      "assistantTurns": [
+        {
+          "model": "claude-haiku-5-5",
+          "contentTypes": [
+            "thinking"
+          ],
+          "inputTokens": 2,
+          "cacheReadTokens": 0,
+          "cacheCreationTokens": 996,
+          "outputTokens": 8
+        },
+        {
+          "model": "claude-haiku-5-5",
+          "contentTypes": [
+            "text"
+          ],
+          "inputTokens": 2,
+          "cacheReadTokens": 0,
+          "cacheCreationTokens": 996,
+          "outputTokens": 8
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "E_inline_opus_pin",
+      "mode": "single",
+      "exitCode": 0,
+      "wallMs": 1560,
+      "initModel": "claude-fable-5-2",
+      "pluginLoaded": true,
+      "uiLogs": [
+        "[model-router] pinned to opus (complex)"
+      ],
+      "turnModels": [
+        "claude-opus-5-5"
+      ],
+      "turnFamilies": [
+        "opus"
+      ],
+      "modelUsageKeys": [
+        "claude-opus-5-5"
+      ],
+      "haikuUsedInClassifier": false,
+      "thinkingDetected": false,
+      "cacheReadTotal": 0,
+      "apiErrors": [],
+      "totalCostUsd": 0.007752,
+      "assistantTurns": [
+        {
+          "model": "claude-opus-5-5",
+          "contentTypes": [
+            "text"
+          ],
+          "inputTokens": 2,
+          "cacheReadTokens": 0,
+          "cacheCreationTokens": 958,
+          "outputTokens": 4
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "F_multiturn_haiku_to_opus_escalation",
+      "mode": "multi",
+      "exitCode": 0,
+      "wallMs": 12880,
+      "initModel": "claude-fable-5-2",
+      "pluginLoaded": true,
+      "uiLogs": [
+        "[model-router] haiku (mechanical)",
+        "[model-router] Escalation to opus deferred due to active thinking history. Run /handoff + /clear to switch models cleanly.",
+        "[model-router] Escalation to sonnet deferred due to active thinking history. Run /handoff + /clear to switch models cleanly."
+      ],
+      "turnModels": [
+        "claude-haiku-5-5",
+        "claude-haiku-5-5",
+        "claude-haiku-5-5",
+        "claude-haiku-5-5",
+        "claude-haiku-5-5"
+      ],
+      "turnFamilies": [
+        "haiku",
+        "haiku",
+        "haiku",
+        "haiku",
+        "haiku"
+      ],
+      "modelUsageKeys": [
+        "claude-haiku-5-5"
+      ],
+      "haikuUsedInClassifier": true,
+      "thinkingDetected": true,
+      "cacheReadTotal": 3293,
+      "apiErrors": [],
+      "totalCostUsd": 0.002506,
+      "assistantTurns": [
+        {
+          "model": "claude-haiku-5-5",
+          "contentTypes": [
+            "thinking"
+          ],
+          "inputTokens": 2,
+          "cacheReadTokens": 0,
+          "cacheCreationTokens": 987,
+          "outputTokens": 3
+        },
+        {
+          "model": "claude-haiku-5-5",
+          "contentTypes": [
+            "text"
+          ],
+          "inputTokens": 2,
+          "cacheReadTokens": 0,
+          "cacheCreationTokens": 987,
+          "outputTokens": 3
+        },
+        {
+          "model": "claude-haiku-5-5",
+          "contentTypes": [
+            "thinking"
+          ],
+          "inputTokens": 2,
+          "cacheReadTokens": 987,
+          "cacheCreationTokens": 332,
+          "outputTokens": 2
+        },
+        {
+          "model": "claude-haiku-5-5",
+          "contentTypes": [
+            "text"
+          ],
+          "inputTokens": 2,
+          "cacheReadTokens": 987,
+          "cacheCreationTokens": 332,
+          "outputTokens": 2
+        },
+        {
+          "model": "claude-haiku-5-5",
+          "contentTypes": [
+            "text"
+          ],
+          "inputTokens": 2,
+          "cacheReadTokens": 1319,
+          "cacheCreationTokens": 617,
+          "outputTokens": 1
+        }
+      ],
+      "stderr": ""
+    },
+    {
+      "name": "G_multiturn_thinking_signature_gate",
+      "mode": "multi",
+      "exitCode": 0,
+      "wallMs": 10168,
+      "initModel": "claude-fable-5-2",
+      "pluginLoaded": true,
+      "uiLogs": [
+        "[model-router] sonnet (routine)",
+        "[model-router] opus (complex)"
+      ],
+      "turnModels": [
+        "claude-sonnet-5-5",
+        "claude-opus-5-5",
+        "claude-opus-5-5"
+      ],
+      "turnFamilies": [
+        "sonnet",
+        "opus",
+        "opus"
+      ],
+      "modelUsageKeys": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5",
+        "claude-opus-5-5"
+      ],
+      "haikuUsedInClassifier": true,
+      "thinkingDetected": true,
+      "cacheReadTotal": 0,
+      "apiErrors": [],
+      "totalCostUsd": 0.032394,
+      "assistantTurns": [
+        {
+          "model": "claude-sonnet-5-5",
+          "contentTypes": [
+            "text"
+          ],
+          "inputTokens": 2,
+          "cacheReadTokens": 0,
+          "cacheCreationTokens": 984,
+          "outputTokens": 5
+        },
+        {
+          "model": "claude-opus-5-5",
+          "contentTypes": [
+            "thinking"
+          ],
+          "inputTokens": 2,
+          "cacheReadTokens": 0,
+          "cacheCreationTokens": 1337,
+          "outputTokens": 6
+        },
+        {
+          "model": "claude-opus-5-5",
+          "contentTypes": [
+            "text"
+          ],
+          "inputTokens": 2,
+          "cacheReadTokens": 0,
+          "cacheCreationTokens": 1337,
+          "outputTokens": 6
+        }
+      ],
+      "stderr": ""
+    }
+  ]
+}

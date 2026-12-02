@@ -1,0 +1,43 @@
+{
+  "$schemaVersion": "1.0.0",
+  "managedSettingsPolicy": {
+    "deliveryModel": "non-merging-complete-group-config",
+    "description": "Org-wide baseline managed settings. Rendered with each group overlay into a complete, self-contained Enterprise group config."
+  },
+  "model": "sonnet",
+  "effortLevel": "medium",
+  "availableModels": [
+    "haiku",
+    "sonnet",
+    "opus"
+  ],
+  "entitlements": {
+    "fable": {
+      "enabled": false,
+      "allowAutoRoute": false,
+      "requireExplicitEntitlement": true,
+      "approvalGroup": "entitlement-fable-approved",
+      "policyNote": "Fable is restricted and gated via explicit enterprise entitlement policy. It must never be the org default or an automatic router target."
+    },
+    "roleEffortCaps": {
+      "default": "medium",
+      "intern": "low",
+      "contractor": "medium",
+      "engineer": "high",
+      "staff": "high",
+      "incident-responder": "max"
+    }
+  },
+  "prependPlugins": [
+    "cc-plugin-sec-default@builtin"
+  ],
+  "extraKnownMarketplaces": {},
+  "enabledPlugins": {},
+  "pluginConfigs": {
+    "cc-plugin-sec-default@builtin": {
+      "options": {
+        "allowManagedModsOnly": true
+      }
+    }
+  }
+}

@@ -1,0 +1,78 @@
+import type { Tier } from './rubric.ts';
+
+const TIER_ORDER: Readonly<Record<Tier, number>> = {
+  mechanical: 0,
+  routine: 1,
+  complex: 2,
+};
+
+export type RouteSource =
+  | 'router'
+  | 'pin'
+  | 'manual_model'
+  | 'cli_flag'
+  | 'resumed_default'
+  | 'fallback';
+
+export interface RouteState {
+  tier: Tier | null;
+  source: RouteSource;
+  lockedByUser: boolean;
+  lastInputTokens: number;
+  hasThinkingHistory: boolean;
+  turnCount: number;
+  haikuStruggleCount: number;
+  sessionHash: string;
+}
+
+const FNV_OFFSET_BASIS_64 = 0xcbf29ce484222325n;
+const FNV_PRIME_64 = 0x100000001b3n;
+const MASK_64 = 0xffffffffffffffffn;
+
+function fnv1a64Hex12(input: string): string {
+  let hash = FNV_OFFSET_BASIS_64;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= BigInt(input.charCodeAt(i));
+    hash = (hash * FNV_PRIME_64) & MASK_64;
+  }
+  return hash.toString(16).padStart(16, '0').slice(0, 12);
+}
+
+export function hashSessionId(sessionId?: string): string {
+  if (typeof sessionId === 'string' && sessionId.trim().length > 0) {
+    return fnv1a64Hex12(sessionId);
+  }
+  const seed = `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+  return fnv1a64Hex12(seed);
+}
+
+export function createInitialState(sessionId?: string): RouteState {
+  return {
+    tier: null,
+    source: 'router',
+    lockedByUser: false,
+    lastInputTokens: 0,
+    hasThinkingHistory: false,
+    turnCount: 0,
+    haikuStruggleCount: 0,
+    sessionHash: hashSessionId(sessionId),
+  };
+}
+
+export function resetRouteState(state: RouteState, sessionId?: string): void {
+  state.tier = null;
+  state.source = 'router';
+  state.lockedByUser = false;
+  state.lastInputTokens = 0;
+  state.hasThinkingHistory = false;
+  state.turnCount = 0;
+  state.haikuStruggleCount = 0;
+  state.sessionHash = hashSessionId(sessionId);
+}
+
+export function maxTier(a: Tier | null, b: Tier): Tier {
+  if (a === null) {
+    return b;
+  }
+  return TIER_ORDER[a] >= TIER_ORDER[b] ? a : b;
+}

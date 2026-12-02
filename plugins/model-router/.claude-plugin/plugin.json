@@ -1,0 +1,38 @@
+{
+  "name": "model-router",
+  "version": "0.1.0",
+  "description": "Organization model router plugin providing policy-driven model tier selection, session brief and handoff context injection, compaction preservation rules, and the /handoff skill.",
+  "author": {
+    "name": "bagude",
+    "email": "bagude@users.noreply.github.com"
+  },
+  "license": "MIT",
+  "keywords": [
+    "model-router",
+    "routing",
+    "cost-governance",
+    "context-hygiene",
+    "handoff",
+    "hooks"
+  ],
+  "userConfig": {
+    "mode": {
+      "type": "string",
+      "title": "Router Mode",
+      "description": "Runtime operating mode: off (kill switch), shadow (classify and log only), or live (route requests).",
+      "sensitive": false
+    },
+    "allowCrossModelThinkingSwitch": {
+      "type": "boolean",
+      "title": "Allow Cross-Model Thinking Switch",
+      "description": "Whether mid-session upward model escalation is permitted after thinking blocks have appeared in conversation history.",
+      "sensitive": false
+    },
+    "telemetry": {
+      "type": "string",
+      "title": "Telemetry Mode",
+      "description": "Metadata-only telemetry sink: otel, jsonl, both, or none. Never emits prompt text.",
+      "sensitive": false
+    }
+  }
+}

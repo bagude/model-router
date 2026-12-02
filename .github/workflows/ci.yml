@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    name: Unit Tests, Config Security Lint & Offline Evals
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 26
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+
+      - name: Run unit tests (policy + managed-settings)
+        run: npm run test:unit
+
+      - name: Render and lint managed-settings configs
+        run: |
+          npm run config:build
+          npm run config:check
+          npm run config:lint
+
+      - name: Verify SessionStart and PreCompact hooks
+        run: |
+          echo '{"cwd":"."}' | node plugins/model-router/hooks/scripts/session-start.mjs
+          node plugins/model-router/hooks/scripts/pre-compact.mjs > /dev/null
+
+      - name: Run offline benchmark & CI safety gates
+        run: npm run eval
+
+      - name: Run zero-prompt telemetry privacy audit (demo)
+        run: npm run telemetry:report -- --demo
