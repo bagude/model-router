@@ -32,17 +32,9 @@ const JSONL_ROTATE_CHARS = 3_500_000;
 const JSONL_DEFAULT_FILE = 'model-router-metrics.jsonl';
 const JSONL_WRITE_ATTEMPTS = 3;
 
-function readEnvRouterMode(): string | undefined {
-  const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
-  return proc?.env?.MODEL_ROUTER_MODE;
-}
-
-function readEnvAllowThinkingSwitch(): boolean {
-  const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
-  const val = proc?.env?.MODEL_ROUTER_ALLOW_THINKING_SWITCH;
-  return val === '1' || val === 'true';
-}
-
+// Options come only from `userConfig` / `pluginConfigs`. A mod runs with no Node
+// `process`, so environment variables (the old MODEL_ROUTER_MODE and
+// MODEL_ROUTER_ALLOW_THINKING_SWITCH) can never be read here.
 function resolveMode(raw?: string): RouterMode {
   if (raw === 'off' || raw === 'shadow' || raw === 'live') {
     return raw;
@@ -217,12 +209,12 @@ async function emit($: any, sinks: TelemetrySinks, metric: RouterMetricEvent): P
 }
 
 export function register(on: any, options?: RegisterOptions): void {
-  const mode = resolveMode(options?.mode ?? readEnvRouterMode());
+  const mode = resolveMode(options?.mode);
   const telemetryMode = resolveTelemetryMode(options?.telemetry);
-  const allowCrossModelThinkingSwitch =
-    options?.allowCrossModelThinkingSwitch ?? readEnvAllowThinkingSwitch();
+  const allowCrossModelThinkingSwitch = options?.allowCrossModelThinkingSwitch === true;
 
   const state = createInitialState();
+  let lastStepModel: string | undefined;
 
   const sinks: TelemetrySinks = {
     useOtel: telemetryMode === 'otel' || telemetryMode === 'both',
@@ -472,6 +464,12 @@ export function register(on: any, options?: RegisterOptions): void {
   });
 
   on('turn.step', async function* ($: any, e: any, next: any): AsyncGenerator<any, any, any> {
+    // The model the engine resolved for this main-loop step; replaced below when
+    // live routing rewrites it. turn.complete carries no model of its own.
+    if (!e?.agentId && typeof e?.model === 'string') {
+      lastStepModel = e.model;
+    }
+
     if (
       mode !== 'live' ||
       e?.agentId ||
@@ -497,6 +495,7 @@ export function register(on: any, options?: RegisterOptions): void {
       model: MODEL_BY_TIER[state.tier],
       ...(state.tier === 'mechanical' ? { thinking: false } : {}),
     };
+    lastStepModel = patched.model;
 
     const gen = next(patched);
     let step = await gen.next();
@@ -531,8 +530,14 @@ export function register(on: any, options?: RegisterOptions): void {
     const turnSteps = typeof e?.stepCount === 'number' ? e.stepCount : undefined;
     const isAborted = Boolean(e?.isAborted);
 
+    // The model the turn actually ran on, never the router's pick: in shadow mode
+    // the two differ. Undefined when no step reported one.
+    const modelUsed = typeof e?.model === 'string' ? e.model : lastStepModel;
+    lastStepModel = undefined;
+    const ranOnHaiku = typeof modelUsed === 'string' && /haiku/i.test(modelUsed);
+
     if (
-      state.tier === 'mechanical' &&
+      ranOnHaiku &&
       ((typeof turnSteps === 'number' && turnSteps >= HAIKU_STRUGGLE_STEP_THRESHOLD) ||
         isAborted)
     ) {
@@ -545,7 +550,7 @@ export function register(on: any, options?: RegisterOptions): void {
           sessionHash: state.sessionHash,
           mode,
           tier: state.tier,
-          modelUsed: typeof e?.model === 'string' ? e.model : MODEL_BY_TIER.mechanical,
+          modelUsed,
           inputTokens: state.lastInputTokens,
           turnSteps,
           isAborted,
@@ -581,12 +586,7 @@ export function register(on: any, options?: RegisterOptions): void {
         sessionHash: state.sessionHash,
         mode,
         tier: state.tier,
-        modelUsed:
-          typeof e?.model === 'string'
-            ? e.model
-            : state.tier
-              ? MODEL_BY_TIER[state.tier]
-              : undefined,
+        modelUsed,
         inputTokens: state.lastInputTokens,
         cacheReadTokens,
         cacheWriteTokens,

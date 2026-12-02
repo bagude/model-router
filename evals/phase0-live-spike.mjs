@@ -24,6 +24,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..');
 const PLUGIN_DIR = path.join(REPO_ROOT, 'plugins', 'model-router');
+// Router options reach a --plugin-dir plugin only through settings (pluginConfigs):
+// a mod has no Node `process`, so it cannot read environment variables.
+const ROUTER_SETTINGS = JSON.stringify({ pluginConfigs: { 'model-router': { options: { mode: 'live' } } } });
 const OUT_JSON = path.join(__dirname, 'phase0-live-results.json');
 const OUT_MD = path.join(__dirname, 'phase0-live-results.md');
 
@@ -94,6 +97,8 @@ function runSingleTurn(name, prompt, extraArgs = []) {
       prompt,
       '--plugin-dir',
       PLUGIN_DIR,
+      '--settings',
+      ROUTER_SETTINGS,
       '--output-format',
       'stream-json',
       '--verbose',
@@ -118,7 +123,7 @@ function runSingleTurn(name, prompt, extraArgs = []) {
       cwd: REPO_ROOT,
       shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, MODEL_ROUTER_MODE: 'live' },
+      env: process.env,
     });
 
     let stdout = '';
@@ -166,6 +171,8 @@ function runMultiTurn(name, prompts, extraArgs = []) {
       '',
       '--plugin-dir',
       PLUGIN_DIR,
+      '--settings',
+      ROUTER_SETTINGS,
       '--max-budget-usd',
       '1.50',
       ...extraArgs,
@@ -176,7 +183,7 @@ function runMultiTurn(name, prompts, extraArgs = []) {
       cwd: REPO_ROOT,
       shell: false,
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env, MODEL_ROUTER_MODE: 'live' },
+      env: process.env,
     });
 
     let stdout = '';

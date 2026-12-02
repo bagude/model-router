@@ -873,4 +873,63 @@ describe('model-router plugin integration scenarios', () => {
       }
     }
   );
+
+  function stubMechanicalTurn(on: any, stepEvents: any[]) {
+    on('model.complete', () => ({
+      value: {
+        isAnswered: true,
+        text: JSON.stringify({ tier: 'mechanical', certainty: 'high', scope: 'local', risk_action: 'none' }),
+      },
+    }));
+    on('turn.step', async function* (_$: any, e: any) {
+      stepEvents.push(e);
+      yield { kind: 'text', index: 0, text: 'ok' };
+      return { answer: 'ok', toolUses: [], usage: { inputTokens: 900, outputTokens: 40 } };
+    });
+  }
+
+  test(
+    'Scenario 16: shadow mode logs the model the turn ran on, not the router pick',
+    { options: { mode: 'shadow' } },
+    async ($: any, on: any) => {
+      const { metrics } = setupCommonStubs(on);
+      const stepEvents: any[] = [];
+      stubMechanicalTurn(on, stepEvents);
+
+      await $.command.run({ command: 'clear', args: '' });
+      await $.prompt.submit({ text: 'Fix the typo in this word: recieve' });
+      await consumeTurnStep($, { model: 'claude-sonnet-5-5', messages: [] });
+      // A long turn: on Haiku this would count as a struggle; on Sonnet it must not.
+      await $.turn.complete({ answer: 'ok', usage: { inputTokens: 900 }, stepCount: 9 });
+
+      // Shadow never rewrites the step.
+      expect(stepEvents[0].model).toBe('claude-sonnet-5-5');
+      const decision = metrics.find((m) => m.event === 'model_router_shadow_decision');
+      expect(decision?.attributes.model_requested).toBe('haiku');
+      const complete = metrics.find((m) => m.event === 'model_router_turn_complete');
+      expect(complete?.attributes.model_used).toBe('claude-sonnet-5-5');
+      expect(metrics.some((m) => m.event === 'model_router_haiku_struggle')).toBe(false);
+    }
+  );
+
+  test(
+    'Scenario 17: live mode logs the routed model and counts a long Haiku turn as a struggle',
+    { options: { mode: 'live' } },
+    async ($: any, on: any) => {
+      const { metrics } = setupCommonStubs(on);
+      const stepEvents: any[] = [];
+      stubMechanicalTurn(on, stepEvents);
+
+      await $.command.run({ command: 'clear', args: '' });
+      await $.prompt.submit({ text: 'Fix the typo in this word: recieve' });
+      await consumeTurnStep($, { model: 'claude-sonnet-5-5', messages: [] });
+      await $.turn.complete({ answer: 'ok', usage: { inputTokens: 900 }, stepCount: 9 });
+
+      expect(stepEvents[0].model).toBe('haiku');
+      const complete = metrics.find((m) => m.event === 'model_router_turn_complete');
+      expect(complete?.attributes.model_used).toBe('haiku');
+      const struggle = metrics.find((m) => m.event === 'model_router_haiku_struggle');
+      expect(struggle?.attributes.model_used).toBe('haiku');
+    }
+  );
 });

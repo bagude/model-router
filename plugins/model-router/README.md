@@ -36,6 +36,15 @@ claude --plugin-dir ./plugins/model-router
 | `telemetry` | `string` | `"otel"` *(default)* \| `"jsonl"` \| `"both"` \| `"none"` | `otel` sends metadata-only `model_router_*` records to the operator's telemetry collector via `$.telemetry.log({ to: "collector", event, attributes })`; `jsonl` appends them to a local file; never logs prompt text |
 | `jsonlPath` | `string` | absolute path *(default: `model-router-metrics.jsonl` in the plugin's data folder)* | Where `jsonl` / `both` write. Rotated to `<path>.1` at about 3.5 MB. Read it with `npm run telemetry:report -- --input <path>` |
 
+Options are read only from `userConfig` / `pluginConfigs`. A mod runs with no Node `process`, so environment variables cannot set them. To try a mode with `--plugin-dir`, pass it in settings:
+
+```bash
+claude --plugin-dir ./plugins/model-router \
+  --settings '{"pluginConfigs":{"model-router":{"options":{"mode":"shadow","telemetry":"jsonl"}}}}'
+```
+
+`turn_complete` reports `modelUsed` as the model the turn ran on (the engine's resolved id when the router left it alone, the routed alias such as `haiku` when live routing rewrote it), never the router's pick, so shadow data shows the real model.
+
 ## Inline Developer Controls
 
 - **Inline pins:** Include `#haiku`, `#sonnet`, or `#opus` in a prompt to lock the session to that model with 0 classifier calls.
