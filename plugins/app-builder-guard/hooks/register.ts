@@ -7,6 +7,7 @@ import {
   checkVerifyBeforePush,
   extractToolParams,
   isPlanOrMetaPath,
+  isShellTool,
   isSourceCodeFile,
   isVerifyBashCommand,
   looksLikeAppBuildPrompt,
@@ -391,7 +392,7 @@ export function register(on: any, options?: AppBuilderGuardOptions): void {
         state.dirtySourceFiles.add(normalizePath(filePath));
         state.verifiedSinceLastEdit = false;
         state.nudgedVerifyForCurrentDirty = false;
-      } else if (toolName === 'Bash' && isVerifyBashCommand(command, state.bundle.deployContract)) {
+      } else if (isShellTool(toolName) && isVerifyBashCommand(command, state.bundle.deployContract)) {
         state.verifiedSinceLastEdit = true;
         await emitTelemetry($, useOtel, 'verify_command_observed', {
           mode,

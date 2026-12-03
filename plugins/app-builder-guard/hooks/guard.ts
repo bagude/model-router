@@ -167,6 +167,7 @@ export const DEFAULT_GUARD_BUNDLE: GuardBundle = {
       '\\bnpx\\s+(tsc|next\\s+build|vitest|jest|playwright)\\b',
       '\\b(pytest|mypy|ruff\\s+check|python\\s+-m\\s+unittest|uv\\s+run\\s+pytest)\\b',
       '\\bcurl\\b[^\\n]*(localhost|127\\.0\\.0\\.1)[^\\n]*(health|ready)',
+      '\\b(Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\\b[^\\n]*(localhost|127\\.0\\.0\\.1)[^\\n]*(health|ready)',
     ],
     pushOrDeployBashPatterns: [
       '\\bgit\\s+push\\b',
@@ -202,6 +203,14 @@ export function normalizePath(fp: string): string {
     .replace(/\\/g, '/')
     .replace(/^\.\//, '')
     .trim();
+}
+
+// Claude Code runs shell commands through the Bash tool, and on Windows also through the
+// PowerShell tool. Command rules (blocked, verify, push/deploy) apply to both.
+export const SHELL_TOOL_NAMES = ['Bash', 'PowerShell'];
+
+export function isShellTool(toolName: string): boolean {
+  return SHELL_TOOL_NAMES.includes(toolName);
 }
 
 export function extractToolParams(toolEvent: Record<string, unknown> | undefined): {
@@ -334,7 +343,7 @@ export function checkSpecFirstToolGate(
     };
   }
 
-  if (toolName === 'Bash') {
+  if (isShellTool(toolName)) {
     // Allow read-only inspection commands (ls, pwd, git status, cat, etc.) during discovery,
     // block scaffolding / package-install / mutating app setup before plan approval.
     const mutatingScaffoldRe =
@@ -449,7 +458,7 @@ export function checkSecretShieldTool(
     }
   }
 
-  if (toolName === 'Bash' && command) {
+  if (isShellTool(toolName) && command) {
     for (const rule of rules.blockedBashPatterns ?? []) {
       if (safeRegexTest(rule.pattern, command, 'i')) {
         return {
@@ -466,7 +475,7 @@ export function checkSecretShieldTool(
           matched: true,
           phase: 'secret_shield',
           ruleId: `bash_${rule.id}`,
-          reason: `Secret literal detected in Bash command (${rule.id}). Pass secrets via environment variables instead of inline shell commands.`,
+          reason: `Secret literal detected in ${toolName} command (${rule.id}). Pass secrets via environment variables instead of inline shell commands.`,
         };
       }
     }
@@ -504,7 +513,7 @@ export function checkVerifyBeforePush(
     return { matched: false };
   }
   const { toolName, command } = extractToolParams(toolEvent);
-  if (toolName !== 'Bash' || !isPushOrDeployCommand(command, contract)) {
+  if (!isShellTool(toolName) || !isPushOrDeployCommand(command, contract)) {
     return { matched: false };
   }
   if (opts.dirtyFileCount > 0 && !opts.verifiedSinceLastEdit) {

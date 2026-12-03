@@ -85,6 +85,8 @@ Drop a folder with the same `id` (for example `web-app`) into any higher-precede
 }
 ```
 
+`blockBashPatterns` apply to commands run through both the `Bash` and the `PowerShell` tool.
+
 ### Interactive Pack Generator (`/init-pack`) & Compliance Check (`/stack-check`)
 
 - **`/init-pack`** — Interactive wizard that generates a ready-to-use `<pack-id>/pack.json` + `guidelines.md` folder for your company's approved stacks in `.golden-path/packs/` or `~/.claude/golden-path/packs/`.

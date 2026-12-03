@@ -106,6 +106,24 @@ describe('golden-path packs.ts pure helpers', () => {
     assert.equal(nestedFlask.matched, true);
     assert.equal(nestedFlask.ruleType, 'bash');
 
+    // Windows PowerShell tool: same command rules, flat and nested
+    const psVite = checkToolGuard(WEB_APP_PACK, {
+      tool: 'PowerShell',
+      command: 'npm create vite@latest my-app -- --template react-ts',
+    });
+    assert.equal(psVite.matched, true);
+    assert.equal(psVite.ruleType, 'bash');
+    const psNested = checkToolGuard(WEB_APP_PACK, {
+      tool: 'PowerShell',
+      input: { command: 'pip install flask' },
+    });
+    assert.equal(psNested.matched, true);
+    const psOk = checkToolGuard(WEB_APP_PACK, {
+      tool: 'PowerShell',
+      command: 'npx create-next-app@latest . --ts --tailwind --eslint --app',
+    });
+    assert.equal(psOk.matched, false);
+
     // Approved scaffold passes
     const okNext = checkToolGuard(WEB_APP_PACK, {
       tool: 'Bash',

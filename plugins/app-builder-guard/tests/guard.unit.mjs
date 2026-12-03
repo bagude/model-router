@@ -81,6 +81,13 @@ describe('app-builder-guard Phase 1 (Spec-First)', () => {
     assert.equal(blockedScaffold.matched, true);
     assert.equal(blockedScaffold.ruleId, 'scaffold_before_plan');
 
+    const blockedPsScaffold = checkSpecFirstToolGate(
+      { tool: 'PowerShell', command: 'npm install next react' },
+      { planFile: '.claude/plan.md', planRequired: true, planDrafted: true, planApproved: false }
+    );
+    assert.equal(blockedPsScaffold.matched, true);
+    assert.equal(blockedPsScaffold.ruleId, 'scaffold_before_plan');
+
     const unlocked = checkSpecFirstToolGate(
       { tool: 'Write', file_path: 'src/app/page.tsx', content: 'export default function Page() {}' },
       { planFile: '.claude/plan.md', planRequired: true, planDrafted: true, planApproved: true }
@@ -187,6 +194,26 @@ describe('app-builder-guard Phase 3 (Live Verify & Push Gate)', () => {
       { dirtyFileCount: 2, verifiedSinceLastEdit: true }
     );
     assert.equal(okPush.matched, false);
+
+    // Windows PowerShell tool: push gated, Invoke-WebRequest health check counts as verification
+    const psPush = checkVerifyBeforePush(
+      { tool: 'PowerShell', command: 'git push origin main' },
+      DEFAULT_GUARD_BUNDLE.deployContract,
+      { dirtyFileCount: 1, verifiedSinceLastEdit: false }
+    );
+    assert.equal(psPush.matched, true);
+    assert.equal(
+      isVerifyBashCommand('Invoke-WebRequest http://localhost:3000/api/health', DEFAULT_GUARD_BUNDLE.deployContract),
+      true
+    );
+    assert.equal(
+      isVerifyBashCommand('irm http://127.0.0.1:8000/health', DEFAULT_GUARD_BUNDLE.deployContract),
+      true
+    );
+    assert.equal(
+      isVerifyBashCommand('Invoke-WebRequest https://example.com/health', DEFAULT_GUARD_BUNDLE.deployContract),
+      false
+    );
   });
 });
 

@@ -47,6 +47,8 @@ Drop any subset of these 5 plain files into one of the auto-discovered config la
 └── deploy-contract.json  # Phase 3: Build/health verification patterns & /ship checklist
 ```
 
+Command rules (`blockedBashPatterns`, `verifyBashPatterns`, `pushOrDeployBashPatterns`) and the plan gate's scaffold check apply to commands run through both the `Bash` and the `PowerShell` tool, despite the `Bash` in their names.
+
 Or run **`/init-guard`** inside Claude Code to generate a starter `.app-builder-guard/` folder interactively.
 
 ---
