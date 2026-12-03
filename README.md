@@ -16,7 +16,7 @@
 
 | Plugin | Install | What It Does | Footprint |
 | :--- | :--- | :--- | :--- |
-| **`model-router`** *(v0.2.1)* | `/plugin install model-router --marketplace bagude/model-router` | Cache-safe main-thread `effort` modulation (`low` / `medium` / `high`), cache-cold subagent routing (`Haiku` / `Sonnet` / `Opus`), active context-hygiene nudges, `SessionStart` MCP capability directory, `/context-audit`, `/handoff`, and zero-prompt telemetry | In-process mod (`0` external servers, `0` prompt egress) |
+| **`model-router`** *(v0.2.2)* | `/plugin install model-router --marketplace bagude/model-router` | Cache-safe main-thread `effort` modulation (`low` / `medium` / `high`), cache-cold subagent routing (`Haiku` / `Sonnet` / `Opus`), active context-hygiene nudges, `SessionStart` MCP capability directory, `/context-audit`, `/handoff`, and zero-prompt telemetry | In-process mod (`0` external servers, `0` prompt egress) |
 | **`mcp-hub`** *(v0.1.0)* | `/plugin install mcp-hub --marketplace bagude/model-router` | Progressive-disclosure Meta-MCP gateway collapsing downstream MCP tool schemas into **4 lean endpoints** (`~650` tokens constant) with split read/write permission boundaries; also runs standalone in Claude Desktop, Cowork, or Cursor | `4` lean tools (`~650` tokens constant, lazy downstream startup) |
 
 ---
@@ -99,7 +99,7 @@ Claude Enterprise server-managed group configs **do not merge** at runtime. `inf
 - `cc-plugin-sec-default@builtin` enforced at `prependPlugins[0]` with `allowManagedModsOnly: true`
 - `env.ENABLE_TOOL_SEARCH: "auto:5"` enabled org-wide (linter blocks disabling deferred MCP loading)
 - `mode` (`off | shadow | live`) and `strategy` (`subagents-only | balanced | aggressive`) validated
-- Immutable semver tag pinning (`v0.2.1`) and `autoUpdate: false` enforced on `prod-*` configs
+- Immutable semver tag pinning (`v0.2.2`) and `autoUpdate: false` enforced on `prod-*` configs
 - Zero Fable auto-routing
 
 ```bash
