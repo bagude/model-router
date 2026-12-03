@@ -222,6 +222,44 @@ export function register(on: any, options?: RegisterOptions): void {
 
   const state = createInitialState();
   let lastStepModel: string | undefined;
+  // Full context size (input + cacheRead + cacheWrite) of the last main-thread step. turn.complete
+  // usage is the sum over every step of the turn, so adding cache reads across steps would count
+  // the same cached context once per API call.
+  let lastStepContextTokens: number | undefined;
+
+  const contextFromUsage = (usage: any): number | undefined => {
+    if (!usage || typeof usage !== 'object') return undefined;
+    const pick = (a: string, b: string): number | undefined =>
+      typeof usage[a] === 'number' ? usage[a] : typeof usage[b] === 'number' ? usage[b] : undefined;
+    const input = pick('input_tokens', 'inputTokens');
+    const read = pick('cache_read_input_tokens', 'cacheReadTokens');
+    const write = pick('cache_creation_input_tokens', 'cacheWriteTokens');
+    if (input === undefined && read === undefined && write === undefined) return undefined;
+    return (input ?? 0) + (read ?? 0) + (write ?? 0);
+  };
+
+  // Forwards a turn.step generator unchanged and records the step's own context size.
+  async function* forwardStep(
+    next: any,
+    input: any,
+    trackThinking: boolean
+  ): AsyncGenerator<any, any, any> {
+    const gen = next(input);
+    let step = await gen.next();
+    while (!step.done) {
+      const chunk = step.value;
+      if (trackThinking && chunk && typeof chunk === 'object' && chunk.kind === 'thinking') {
+        state.hasThinkingHistory = true;
+      }
+      const sent: any = yield chunk;
+      step = await gen.next(sent);
+    }
+    if (!input?.agentId) {
+      const ctx = contextFromUsage(step.value?.usage);
+      if (ctx !== undefined && ctx > 0) lastStepContextTokens = ctx;
+    }
+    return step.value;
+  }
 
   const sinks: TelemetrySinks = {
     useOtel: telemetryMode === 'otel' || telemetryMode === 'both',
@@ -241,6 +279,7 @@ export function register(on: any, options?: RegisterOptions): void {
     if (cmd === 'clear' || cmd === 'new' || cmd === 'reset') {
       resetRouteState(state, typeof e?.sessionId === 'string' ? e.sessionId : undefined);
       lastStepModel = undefined;
+      lastStepContextTokens = undefined;
       await emit(
         $,
         sinks,
@@ -329,6 +368,7 @@ export function register(on: any, options?: RegisterOptions): void {
   on('session.start', async ($: any, e: any, next: any) => {
     resetRouteState(state, typeof e?.sessionId === 'string' ? e.sessionId : undefined);
     lastStepModel = undefined;
+    lastStepContextTokens = undefined;
     if (e?.isResumed || (e?.messageCount ?? 0) > 0) {
       state.lockedByUser = true;
       state.source = 'resumed_default';
@@ -623,7 +663,7 @@ export function register(on: any, options?: RegisterOptions): void {
       (state.lockedByUser && state.source !== 'pin') ||
       (!state.tier && !state.effort)
     ) {
-      return yield* next(e);
+      return yield* forwardStep(next, e, false);
     }
 
     if (
@@ -634,7 +674,7 @@ export function register(on: any, options?: RegisterOptions): void {
     ) {
       state.lockedByUser = true;
       state.source = 'resumed_default';
-      return yield* next(e);
+      return yield* forwardStep(next, e, false);
     }
 
     const patched: Record<string, unknown> = { ...e };
@@ -646,17 +686,7 @@ export function register(on: any, options?: RegisterOptions): void {
       patched.effort = state.effort;
     }
 
-    const gen = next(patched);
-    let step = await gen.next();
-    while (!step.done) {
-      const chunk = step.value;
-      if (chunk && typeof chunk === 'object' && chunk.kind === 'thinking') {
-        state.hasThinkingHistory = true;
-      }
-      const sent: any = yield chunk;
-      step = await gen.next(sent);
-    }
-    return step.value;
+    return yield* forwardStep(next, patched, true);
   });
 
   on('turn.complete', async ($: any, e: any, next: any) => {
@@ -700,9 +730,19 @@ export function register(on: any, options?: RegisterOptions): void {
       typeof cacheReadTokens === 'number' ||
       typeof cacheWriteTokens === 'number'
     ) {
+      // turn.complete usage sums every API call of the turn, and each call re-reads the cached
+      // context, so the sum overstates context size by roughly the number of steps. Use the last
+      // main-thread step's own usage (the engine returns it from turn.step; Claude Code 2.1.325
+      // does not send stepCount at turn.complete). If no step reported usage, average the sum
+      // over stepCount when it is present.
+      const aggregate = (inputTokens ?? 0) + (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0);
+      const stepsInTurn = typeof e?.stepCount === 'number' && e.stepCount > 1 ? e.stepCount : 1;
       state.totalContextTokens =
-        (inputTokens ?? 0) + (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0);
+        typeof lastStepContextTokens === 'number' && lastStepContextTokens > 0
+          ? lastStepContextTokens
+          : Math.round(aggregate / stepsInTurn);
     }
+    lastStepContextTokens = undefined;
 
     if (e?.hasThinkingBlocks) {
       state.hasThinkingHistory = true;

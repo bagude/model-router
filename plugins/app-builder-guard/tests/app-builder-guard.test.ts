@@ -263,6 +263,76 @@ describe('app-builder-guard plugin integration scenarios', () => {
   );
 
   test(
+    'Scenario 3b: an MCP deploy tool named in pushOrDeployToolNames is gated like git push',
+    { options: { mode: 'enforce', specFirst: false, configDir: '/company/guard' } },
+    async ($: any, on: any) => {
+      const customFiles: Record<string, string> = {
+        '/company/guard/deploy-contract.json': JSON.stringify({
+          pushOrDeployToolNames: ['mcp__*__deploy_app'],
+        }),
+      };
+      const { allowedTools } = setupStubs(on, customFiles);
+
+      await $.session.start({ cwd: '/workspace' });
+      await $.tool.call({ tool: 'Write', file_path: 'src/app.ts', content: 'export const x = 1;' });
+      const reason = await callToolExpectDeny($, {
+        tool: 'mcp__acme-deploy__deploy_app',
+        input: { app_name: 'demo' },
+      });
+      expect(reason.includes('unverified_push_or_deploy')).toBe(true);
+
+      await $.tool.call({ tool: 'PowerShell', command: 'npm run build' });
+      const before = allowedTools.length;
+      await $.tool.call({ tool: 'mcp__acme-deploy__deploy_app', input: { app_name: 'demo' } });
+      expect(allowedTools.length).toBe(before + 1);
+    }
+  );
+
+  test(
+    'Scenario 4b: a configDir that lists only its own rules adds them to the defaults, it does not replace them',
+    { options: { mode: 'enforce', specFirst: false, configDir: '/company/guard' } },
+    async ($: any, on: any) => {
+      const customFiles: Record<string, string> = {
+        '/company/guard/secret-rules.json': JSON.stringify({
+          secretPatterns: [
+            {
+              id: 'acme_corp_secret',
+              pattern: '\\bACME_SECRET_[A-Z0-9]{8,}\\b',
+              reason: 'Acme internal corp secret detected.',
+            },
+          ],
+          fakeAuthPatterns: [],
+          blockedWriteFiles: [],
+          blockedBashPatterns: [],
+        }),
+      };
+      setupStubs(on, customFiles);
+
+      await $.session.start({ cwd: '/workspace' });
+      // Company rule applies
+      const company = await callToolExpectDeny($, {
+        tool: 'Write',
+        file_path: 'src/config.ts',
+        content: 'const k = "ACME_SECRET_99887766AA";',
+      });
+      expect(company.includes('acme_corp_secret')).toBe(true);
+      // Default rules still apply
+      const gh = await callToolExpectDeny($, {
+        tool: 'Write',
+        file_path: 'src/leak.ts',
+        content: `const t = "${SYNTHETIC_GH_TOKEN}";`,
+      });
+      expect(gh.includes('github_token')).toBe(true);
+      const env = await callToolExpectDeny($, { tool: 'Write', file_path: '.env', content: 'A=1' });
+      expect(env.includes('env_secret_file')).toBe(true);
+      for (const tool of ['Bash', 'PowerShell']) {
+        const add = await callToolExpectDeny($, { tool, command: 'git add .env' });
+        expect(add.includes('git_add_env')).toBe(true);
+      }
+    }
+  );
+
+  test(
     'Scenario 5: zero-PII telemetry never leaks raw prompt text or detected secret literals',
     { options: { mode: 'enforce', specFirst: false, telemetry: 'otel' } },
     async ($: any, on: any) => {

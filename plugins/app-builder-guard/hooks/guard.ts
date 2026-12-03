@@ -19,6 +19,11 @@ export interface DeployContractConfig {
   healthEndpoints: string[];
   verifyBashPatterns: string[];
   pushOrDeployBashPatterns: string[];
+  /**
+   * Non-shell tools that push or deploy, such as an MCP deploy tool. Exact names, or `*` as a
+   * wildcard (`mcp__*__deploy_app`), since an MCP tool's prefix depends on how its server was added.
+   */
+  pushOrDeployToolNames?: string[];
 }
 
 export interface GuardBundle {
@@ -41,6 +46,48 @@ export interface GuardBundle {
   authAndData: string;
   secretRules: SecretRulesConfig;
   deployContract: DeployContractConfig;
+  /** The custom config dir SessionStart already merged into this bundle, if any. */
+  customConfigDir?: string;
+}
+
+/**
+ * Merge a config layer's rules over a lower layer's, by `id`: a rule with a known id replaces that
+ * rule, a new id is added, and every other lower-layer rule stays. A missing or empty list keeps
+ * the lower layer. Same semantics as `mergeRuleArrays` in hooks/scripts/session-start.mjs.
+ */
+export function mergeRuleArrays(baseArr: RegexRule[] | undefined, overrideArr: unknown): RegexRule[] {
+  if (!Array.isArray(overrideArr) || overrideArr.length === 0) {
+    return Array.isArray(baseArr) ? baseArr : [];
+  }
+  const byId = new Map<string, RegexRule>();
+  for (const r of baseArr ?? []) {
+    if (r && typeof r.id === 'string') byId.set(r.id, r);
+  }
+  for (const r of overrideArr as RegexRule[]) {
+    if (r && typeof r.id === 'string') byId.set(r.id, r);
+  }
+  return [...byId.values()];
+}
+
+export function mergeSecretRules(base: SecretRulesConfig, override: unknown): SecretRulesConfig {
+  if (!override || typeof override !== 'object') return base;
+  const o = override as Partial<Record<keyof SecretRulesConfig, unknown>>;
+  return {
+    secretPatterns: mergeRuleArrays(base.secretPatterns, o.secretPatterns),
+    fakeAuthPatterns: mergeRuleArrays(base.fakeAuthPatterns, o.fakeAuthPatterns),
+    blockedWriteFiles: mergeRuleArrays(base.blockedWriteFiles, o.blockedWriteFiles),
+    blockedBashPatterns: mergeRuleArrays(base.blockedBashPatterns, o.blockedBashPatterns),
+  };
+}
+
+export function sameConfigDir(a: string | undefined, b: string | undefined): boolean {
+  const norm = (p: string | undefined) =>
+    String(p || '')
+      .trim()
+      .replace(/\\/g, '/')
+      .replace(/\/+$/, '')
+      .toLowerCase();
+  return norm(a) !== '' && norm(a) === norm(b);
 }
 
 export interface GuardViolation {
@@ -167,12 +214,14 @@ export const DEFAULT_GUARD_BUNDLE: GuardBundle = {
       '\\bnpx\\s+(tsc|next\\s+build|vitest|jest|playwright)\\b',
       '\\b(pytest|mypy|ruff\\s+check|python\\s+-m\\s+unittest|uv\\s+run\\s+pytest)\\b',
       '\\bcurl\\b[^\\n]*(localhost|127\\.0\\.0\\.1)[^\\n]*(health|ready)',
+      '\\b(Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\\b[^\\n]*(localhost|127\\.0\\.0\\.1)[^\\n]*(health|ready)',
     ],
     pushOrDeployBashPatterns: [
       '\\bgit\\s+push\\b',
       '\\bgh\\s+pr\\s+create\\b',
       '\\b(vercel|netlify|flyctl|railway|render)\\s+deploy\\b',
     ],
+    pushOrDeployToolNames: [],
   },
 };
 
@@ -202,6 +251,14 @@ export function normalizePath(fp: string): string {
     .replace(/\\/g, '/')
     .replace(/^\.\//, '')
     .trim();
+}
+
+// Claude Code runs shell commands through the Bash tool, and on Windows also through the
+// PowerShell tool. Command rules (blocked, verify, push/deploy) apply to both.
+export const SHELL_TOOL_NAMES = ['Bash', 'PowerShell'];
+
+export function isShellTool(toolName: string): boolean {
+  return SHELL_TOOL_NAMES.includes(toolName);
 }
 
 export function extractToolParams(toolEvent: Record<string, unknown> | undefined): {
@@ -334,7 +391,7 @@ export function checkSpecFirstToolGate(
     };
   }
 
-  if (toolName === 'Bash') {
+  if (isShellTool(toolName)) {
     // Allow read-only inspection commands (ls, pwd, git status, cat, etc.) during discovery,
     // block scaffolding / package-install / mutating app setup before plan approval.
     const mutatingScaffoldRe =
@@ -449,7 +506,7 @@ export function checkSecretShieldTool(
     }
   }
 
-  if (toolName === 'Bash' && command) {
+  if (isShellTool(toolName) && command) {
     for (const rule of rules.blockedBashPatterns ?? []) {
       if (safeRegexTest(rule.pattern, command, 'i')) {
         return {
@@ -466,7 +523,7 @@ export function checkSecretShieldTool(
           matched: true,
           phase: 'secret_shield',
           ruleId: `bash_${rule.id}`,
-          reason: `Secret literal detected in Bash command (${rule.id}). Pass secrets via environment variables instead of inline shell commands.`,
+          reason: `Secret literal detected in ${toolName} command (${rule.id}). Pass secrets via environment variables instead of inline shell commands.`,
         };
       }
     }
@@ -495,6 +552,21 @@ export function isPushOrDeployCommand(command: string, contract: DeployContractC
   return (contract.pushOrDeployBashPatterns ?? []).some((pat) => safeRegexTest(pat, command, 'i'));
 }
 
+function toolNameGlobMatches(glob: string, toolName: string): boolean {
+  if (typeof glob !== 'string' || !glob.trim()) return false;
+  const re = glob
+    .trim()
+    .split('*')
+    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+    .join('.*');
+  return safeRegexTest(`^${re}$`, toolName, 'i');
+}
+
+export function isPushOrDeployTool(toolName: string, contract: DeployContractConfig): boolean {
+  if (!toolName) return false;
+  return (contract.pushOrDeployToolNames ?? []).some((name) => toolNameGlobMatches(name, toolName));
+}
+
 export function checkVerifyBeforePush(
   toolEvent: Record<string, unknown> | undefined,
   contract: DeployContractConfig,
@@ -504,7 +576,8 @@ export function checkVerifyBeforePush(
     return { matched: false };
   }
   const { toolName, command } = extractToolParams(toolEvent);
-  if (toolName !== 'Bash' || !isPushOrDeployCommand(command, contract)) {
+  const shellPush = isShellTool(toolName) && isPushOrDeployCommand(command, contract);
+  if (!shellPush && !isPushOrDeployTool(toolName, contract)) {
     return { matched: false };
   }
   if (opts.dirtyFileCount > 0 && !opts.verifiedSinceLastEdit) {

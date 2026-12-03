@@ -107,6 +107,7 @@ export async function loadMergedGuardConfig({
     healthEndpoints: ['/health', '/api/health'],
     verifyBashPatterns: [],
     pushOrDeployBashPatterns: [],
+    pushOrDeployToolNames: [],
   };
 
   for (const dir of layers) {
@@ -152,6 +153,9 @@ export async function loadMergedGuardConfig({
         pushOrDeployBashPatterns: Array.isArray(dc.pushOrDeployBashPatterns)
           ? dc.pushOrDeployBashPatterns
           : deployContract.pushOrDeployBashPatterns,
+        pushOrDeployToolNames: Array.isArray(dc.pushOrDeployToolNames)
+          ? dc.pushOrDeployToolNames
+          : deployContract.pushOrDeployToolNames,
       };
     }
   }
@@ -217,6 +221,8 @@ export async function runSessionStart({
     hasBrief: ws.hasBrief,
     hasGit: ws.hasGit,
     ...merged,
+    // Lets the mod skip re-merging a configDir this bundle already holds.
+    customConfigDir: customConfigDir && fs.existsSync(customConfigDir) ? customConfigDir : '',
   };
 
   if (pluginDataDir) {
@@ -244,6 +250,13 @@ export async function runSessionStart({
 }
 
 async function main() {
+  if (process.argv.includes('--refresh')) {
+    // Called by the mod before the first prompt, after parallel SessionStart hooks of other plugins
+    // (for example an org config plugin copying files into ~/.claude) have finished: rewrite the
+    // bundle, print nothing.
+    await runSessionStart({ cwd: process.env.CLAUDE_PROJECT_DIR || process.cwd() });
+    process.exit(0);
+  }
   const input = await readStdinJson();
   const cwd = typeof input.cwd === 'string' && input.cwd.trim() ? input.cwd : process.cwd();
   const { additionalContext } = await runSessionStart({ cwd });

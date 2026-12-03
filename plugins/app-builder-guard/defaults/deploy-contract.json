@@ -13,11 +13,13 @@
     "\\b(npm|pnpm|yarn)\\s+(run\\s+)?(build|test|lint|typecheck|check)\\b",
     "\\bnpx\\s+(tsc|next\\s+build|vitest|jest|playwright)\\b",
     "\\b(pytest|mypy|ruff\\s+check|python\\s+-m\\s+unittest|uv\\s+run\\s+pytest)\\b",
-    "\\bcurl\\b[^\\n]*(localhost|127\\.0\\.0\\.1)[^\\n]*(health|ready)"
+    "\\bcurl\\b[^\\n]*(localhost|127\\.0\\.0\\.1)[^\\n]*(health|ready)",
+    "\\b(Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\\b[^\\n]*(localhost|127\\.0\\.0\\.1)[^\\n]*(health|ready)"
   ],
   "pushOrDeployBashPatterns": [
     "\\bgit\\s+push\\b",
     "\\bgh\\s+pr\\s+create\\b",
     "\\b(vercel|netlify|flyctl|railway|render)\\s+deploy\\b"
-  ]
+  ],
+  "pushOrDeployToolNames": []
 }

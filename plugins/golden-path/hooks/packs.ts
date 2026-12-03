@@ -281,7 +281,8 @@ export function checkToolGuard(
   const hasNestedInput = Boolean(toolEvent.input && typeof toolEvent.input === 'object');
   const params = (hasNestedInput ? toolEvent.input : toolEvent) as Record<string, unknown>;
 
-  if (toolName === 'Bash') {
+  // Bash, and on Windows the PowerShell tool: blockBashPatterns apply to both.
+  if (toolName === 'Bash' || toolName === 'PowerShell') {
     const cmd = typeof params.command === 'string' ? params.command : '';
     if (!cmd) {
       return { matched: false };

@@ -106,6 +106,24 @@ describe('golden-path packs.ts pure helpers', () => {
     assert.equal(nestedFlask.matched, true);
     assert.equal(nestedFlask.ruleType, 'bash');
 
+    // Windows PowerShell tool: same command rules, flat and nested
+    const psVite = checkToolGuard(WEB_APP_PACK, {
+      tool: 'PowerShell',
+      command: 'npm create vite@latest my-app -- --template react-ts',
+    });
+    assert.equal(psVite.matched, true);
+    assert.equal(psVite.ruleType, 'bash');
+    const psNested = checkToolGuard(WEB_APP_PACK, {
+      tool: 'PowerShell',
+      input: { command: 'pip install flask' },
+    });
+    assert.equal(psNested.matched, true);
+    const psOk = checkToolGuard(WEB_APP_PACK, {
+      tool: 'PowerShell',
+      command: 'npx create-next-app@latest . --ts --tailwind --eslint --app',
+    });
+    assert.equal(psOk.matched, false);
+
     // Approved scaffold passes
     const okNext = checkToolGuard(WEB_APP_PACK, {
       tool: 'Bash',
@@ -265,6 +283,47 @@ describe('golden-path session-start.mjs layered auto-discovery & repo fingerprin
       );
       const pyWs = await detectWorkspaceState(pyRepo, result.packs);
       assert.equal(pyWs.detectedPack?.id, 'data-pipeline');
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test('runSessionStart refresh picks up packs written after the first merge and keeps the earlier detection', async () => {
+    const root = await makeTempDir('gp-refresh-');
+    try {
+      const home = path.join(root, 'home');
+      const cwd = path.join(root, 'repo');
+      const dataDir = path.join(root, 'data');
+      const pluginRoot = path.join(root, 'plugin');
+      await fs.mkdir(cwd, { recursive: true });
+      await fs.mkdir(path.join(pluginRoot, 'packs'), { recursive: true });
+      const args = { cwd, pluginRoot, pluginDataDir: dataDir, homeDir: home, customPacksDir: '' };
+      const readBundle = async () => JSON.parse(await fs.readFile(path.join(dataDir, 'packs-bundle.json'), 'utf8'));
+
+      // First merge: a parallel SessionStart hook has not written the org pack yet.
+      await runSessionStart(args);
+      assert.deepEqual((await readBundle()).packs.map((p) => p.id), []);
+
+      // The org pack lands, then the mod refreshes before the first prompt.
+      const packDir = path.join(home, '.claude', 'golden-path', 'packs', 'org-web');
+      await fs.mkdir(packDir, { recursive: true });
+      await fs.writeFile(
+        path.join(packDir, 'pack.json'),
+        JSON.stringify({ id: 'org-web', title: 'Org Web', detect: { files: ['app.py'] } })
+      );
+      await fs.writeFile(path.join(cwd, 'app.py'), 'print(1)\n');
+      await runSessionStart({ ...args, refresh: true });
+      let bundle = await readBundle();
+      assert.deepEqual(bundle.packs.map((p) => p.id), ['org-web']);
+      // Detection is not made on refresh: SessionStart injected nothing for it, so Turn-1 intent activates the pack.
+      assert.equal(bundle.detectedPackId, null);
+
+      // A pack detected at SessionStart stays detected across a refresh.
+      await runSessionStart(args);
+      assert.equal((await readBundle()).detectedPackId, 'org-web');
+      await runSessionStart({ ...args, refresh: true });
+      bundle = await readBundle();
+      assert.equal(bundle.detectedPackId, 'org-web');
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
