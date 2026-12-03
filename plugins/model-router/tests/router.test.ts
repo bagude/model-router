@@ -1193,7 +1193,11 @@ describe('model-router plugin integration scenarios', () => {
       on('turn.step', async function* (_$: any, e: any) {
         stepEvents.push(e);
         yield { kind: 'text', index: 0, text: 'ok' };
-        return { answer: 'ok', toolUses: [], usage: { inputTokens: 4, outputTokens: 40 } };
+        return {
+          answer: 'ok',
+          toolUses: [],
+          usage: { inputTokens: 4, cacheReadTokens: 112_000, cacheWriteTokens: 3_000, outputTokens: 40 },
+        };
       });
 
       await $.command.run({ command: 'clear', args: '' });
@@ -1239,7 +1243,11 @@ describe('model-router plugin integration scenarios', () => {
 
       on('turn.step', async function* (_$: any, _e: any) {
         yield { kind: 'text', index: 0, text: 'ok' };
-        return { answer: 'ok', toolUses: [], usage: { inputTokens: 4, outputTokens: 50 } };
+        return {
+          answer: 'ok',
+          toolUses: [],
+          usage: { inputTokens: 4, cacheReadTokens: 110_000, cacheWriteTokens: 10_000, outputTokens: 50 },
+        };
       });
 
       await $.command.run({ command: 'clear', args: '' });
@@ -1363,6 +1371,74 @@ describe('model-router plugin integration scenarios', () => {
       });
       expect(classifierCalls).toBe(1);
       expect(toolEvents[2].model).toBe('opus');
+    }
+  );
+
+  test(
+    'Scenario 24: a multi-step turn reports one step of context, not the sum over steps',
+    { options: { strategy: 'balanced' } },
+    async ($: any, on: any) => {
+      const { metrics } = setupCommonStubs(on);
+      // Each step re-reads the same ~52k cached context; turn.complete usage is their sum.
+      const stepUsage = { inputTokens: 4, cacheReadTokens: 51_000, cacheWriteTokens: 1_500 };
+      on('model.complete', () => ({
+        value: {
+          isAnswered: true,
+          text: JSON.stringify({ tier: 'routine', certainty: 'high', scope: 'local', risk_action: 'none' }),
+        },
+      }));
+      on('turn.step', async function* (_$: any, _e: any) {
+        yield { kind: 'text', index: 0, text: 'ok' };
+        return { answer: 'ok', toolUses: [], usage: stepUsage };
+      });
+
+      await $.command.run({ command: 'clear', args: '' });
+      await $.prompt.submit({ text: 'Read package.json and tell me the version' });
+      await consumeTurnStep($, { model: 'sonnet', messages: [] });
+      await consumeTurnStep($, { model: 'sonnet', messages: [] });
+      await $.turn.complete({
+        answer: 'ok',
+        model: 'sonnet',
+        usage: { inputTokens: 8, cacheReadTokens: 102_000, cacheWriteTokens: 3_000 },
+        stepCount: 2,
+      });
+
+      const complete = metrics.find((m) => m.event === 'model_router_turn_complete');
+      expect(complete?.attributes.total_context_tokens).toBe(52_504);
+      // The 100k startup-bloat warning must not fire on a ~52k context.
+      expect(metrics.some((m) => m.event === 'model_router_startup_context_bloat')).toBe(false);
+    }
+  );
+
+  test(
+    'Scenario 25: without per-step usage, the turn total is averaged over the step count',
+    { options: { strategy: 'balanced' } },
+    async ($: any, on: any) => {
+      const { metrics } = setupCommonStubs(on);
+      on('model.complete', () => ({
+        value: {
+          isAnswered: true,
+          text: JSON.stringify({ tier: 'routine', certainty: 'high', scope: 'local', risk_action: 'none' }),
+        },
+      }));
+      on('turn.step', async function* (_$: any, _e: any) {
+        yield { kind: 'text', index: 0, text: 'ok' };
+        return { answer: 'ok', toolUses: [] };
+      });
+
+      await $.command.run({ command: 'clear', args: '' });
+      await $.prompt.submit({ text: 'Read package.json and tell me the version' });
+      await consumeTurnStep($, { model: 'sonnet', messages: [] });
+      await $.turn.complete({
+        answer: 'ok',
+        model: 'sonnet',
+        usage: { inputTokens: 8, cacheReadTokens: 102_000, cacheWriteTokens: 3_000 },
+        stepCount: 2,
+      });
+
+      const complete = metrics.find((m) => m.event === 'model_router_turn_complete');
+      expect(complete?.attributes.total_context_tokens).toBe(52_504);
+      expect(metrics.some((m) => m.event === 'model_router_startup_context_bloat')).toBe(false);
     }
   );
 });
