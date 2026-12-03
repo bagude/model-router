@@ -1,0 +1,24 @@
+{
+  "mcpServers": {
+    "crm": {
+      "command": "node",
+      "args": [
+        "./path/to/crm-mcp.mjs"
+      ],
+      "description": "Customer accounts, Q4 renewals, ARR, and CRM records",
+      "readOnlyTools": [
+        "get_customer_renewal",
+        "search_accounts"
+      ]
+    },
+    "linear": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@linear/mcp-server"
+      ],
+      "description": "Engineering issues, sprints, projects, and roadmaps",
+      "inferReadOnlyByName": true
+    }
+  }
+}

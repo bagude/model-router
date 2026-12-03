@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "mcp-hub": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/src/server.mjs"
+      ],
+      "env": {
+        "MCP_HUB_CONFIG": "${user_config.configPath}"
+      }
+    }
+  }
+}
