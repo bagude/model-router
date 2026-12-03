@@ -1,0 +1,16 @@
+{
+  "phases": {
+    "specFirst": true,
+    "secretShield": true,
+    "autoCheckpoint": true,
+    "verifyAndShip": true
+  },
+  "specFirst": {
+    "planFile": ".claude/plan.md",
+    "requireOnGreenfield": true,
+    "allowBypassToken": "#skip-plan"
+  },
+  "autoCheckpoint": {
+    "maxSnapshots": 20
+  }
+}

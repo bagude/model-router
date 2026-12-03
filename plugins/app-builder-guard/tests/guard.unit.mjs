@@ -1,0 +1,284 @@
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import {
+  DEFAULT_GUARD_BUNDLE,
+  buildSpecFirstInjection,
+  checkSecretShieldTool,
+  checkSpecFirstToolGate,
+  checkVerifyBeforePush,
+  isSourceCodeFile,
+  isVerifyBashCommand,
+  looksLikeAppBuildPrompt,
+  looksLikePlanApproval,
+  resolveGuardMode,
+  scanPromptForSecrets,
+} from '../hooks/guard.ts';
+import {
+  MAX_CONTEXT_CHARS,
+  loadMergedGuardConfig,
+  runSessionStart,
+} from '../hooks/scripts/session-start.mjs';
+import {
+  createCheckpoint,
+  listCheckpoints,
+  restoreCheckpoint,
+} from '../hooks/scripts/checkpoint.mjs';
+
+// Construct synthetic test tokens via concatenation so repo secret scanners never flag fixtures
+const FAKE_ANTHROPIC = 'sk-' + 'ant-api03-TEST0123456789abcdefghijklmno';
+const FAKE_AWS = 'AKIA' + 'IOSFODNN7EXAMPLE';
+const FAKE_GH = 'gh' + 'p_1234567890abcdefghijklmnopqrstuvwxyz';
+const FAKE_DB_URL = 'postgres://admin:' + 'SuperSecretPass99@db.internal:5432/prod';
+
+async function makeTempDir(prefix) {
+  return fs.mkdtemp(path.join(os.tmpdir(), prefix));
+}
+
+describe('app-builder-guard Phase 1 (Spec-First)', () => {
+  test('resolveGuardMode defaults to enforce and supports off/advise/enforce', () => {
+    assert.equal(resolveGuardMode(undefined), 'enforce');
+    assert.equal(resolveGuardMode('bad'), 'enforce');
+    assert.equal(resolveGuardMode('off'), 'off');
+    assert.equal(resolveGuardMode('advise'), 'advise');
+    assert.equal(resolveGuardMode('enforce'), 'enforce');
+  });
+
+  test('detects app build intent and plain-English approvals', () => {
+    assert.equal(looksLikeAppBuildPrompt('Build an internal web app for tracking vendor approvals'), true);
+    assert.equal(looksLikeAppBuildPrompt('Create a dashboard for finance team budgets'), true);
+    assert.equal(looksLikeAppBuildPrompt('What is the weather today?'), false);
+
+    assert.equal(looksLikePlanApproval('Looks good, go ahead!'), true);
+    assert.equal(looksLikePlanApproval('approved'), true);
+    assert.equal(looksLikePlanApproval('Build it #skip-plan'), true);
+    assert.equal(looksLikePlanApproval('Can we change step 2 to also email finance?'), false);
+  });
+
+  test('spec-first tool gate blocks app code & scaffolds before approval, allows .claude/plan.md', () => {
+    const allowedPlan = checkSpecFirstToolGate(
+      { tool: 'Write', file_path: '.claude/plan.md', content: '# Plan' },
+      { planFile: '.claude/plan.md', planRequired: true, planDrafted: false, planApproved: false }
+    );
+    assert.equal(allowedPlan.matched, false);
+
+    const blockedApp = checkSpecFirstToolGate(
+      { tool: 'Write', file_path: 'src/app/page.tsx', content: 'export default function Page() {}' },
+      { planFile: '.claude/plan.md', planRequired: true, planDrafted: false, planApproved: false }
+    );
+    assert.equal(blockedApp.matched, true);
+    assert.equal(blockedApp.phase, 'spec_first');
+    assert.equal(blockedApp.ruleId, 'plan_not_drafted');
+
+    const blockedScaffold = checkSpecFirstToolGate(
+      { tool: 'Bash', command: 'npx create-next-app@latest .' },
+      { planFile: '.claude/plan.md', planRequired: true, planDrafted: true, planApproved: false }
+    );
+    assert.equal(blockedScaffold.matched, true);
+    assert.equal(blockedScaffold.ruleId, 'scaffold_before_plan');
+
+    const unlocked = checkSpecFirstToolGate(
+      { tool: 'Write', file_path: 'src/app/page.tsx', content: 'export default function Page() {}' },
+      { planFile: '.claude/plan.md', planRequired: true, planDrafted: true, planApproved: true }
+    );
+    assert.equal(unlocked.matched, false);
+
+    const injection = buildSpecFirstInjection(DEFAULT_GUARD_BUNDLE, 'enforce');
+    assert.ok(injection.includes('<app_builder_guard phase="spec_first" mode="enforce">'));
+    assert.ok(injection.includes('.claude/plan.md'));
+  });
+});
+
+describe('app-builder-guard Phase 2 (Secret, PII & Fake-Auth Shield)', () => {
+  test('scanPromptForSecrets detects API keys, AWS keys, GitHub tokens, and DB passwords', () => {
+    const r1 = scanPromptForSecrets(`Use my key ${FAKE_ANTHROPIC}`, DEFAULT_GUARD_BUNDLE.secretRules);
+    assert.equal(r1.found, true);
+    assert.equal(r1.ruleId, 'anthropic_key');
+
+    const r2 = scanPromptForSecrets(`AWS=${FAKE_AWS}`, DEFAULT_GUARD_BUNDLE.secretRules);
+    assert.equal(r2.found, true);
+    assert.equal(r2.ruleId, 'aws_access_key');
+
+    const r3 = scanPromptForSecrets(`DB=${FAKE_DB_URL}`, DEFAULT_GUARD_BUNDLE.secretRules);
+    assert.equal(r3.found, true);
+    assert.equal(r3.ruleId, 'db_url_with_password');
+
+    const ok = scanPromptForSecrets('Read DATABASE_URL from process.env', DEFAULT_GUARD_BUNDLE.secretRules);
+    assert.equal(ok.found, false);
+  });
+
+  test('checkSecretShieldTool blocks hardcoded secrets, fake auth, .env, tracked CSVs, and git add .env', () => {
+    // Hardcoded secret in Write (flat Claude Code 2.1.333+ shape)
+    const secWrite = checkSecretShieldTool(
+      { tool: 'Write', file_path: 'src/client.ts', content: `const token = "${FAKE_GH}";` },
+      DEFAULT_GUARD_BUNDLE.secretRules
+    );
+    assert.equal(secWrite.matched, true);
+    assert.equal(secWrite.ruleId, 'github_token');
+
+    // Fake hardcoded password check in Edit
+    const fakeAuth = checkSecretShieldTool(
+      { tool: 'Edit', file_path: 'src/login.ts', new_string: 'if (password === "admin123") return true;' },
+      DEFAULT_GUARD_BUNDLE.secretRules
+    );
+    assert.equal(fakeAuth.matched, true);
+    assert.equal(fakeAuth.ruleId, 'hardcoded_password_check');
+
+    // Direct .env write blocked, .env.example allowed!
+    const envBlock = checkSecretShieldTool(
+      { tool: 'Write', file_path: '.env', content: 'API_KEY=something' },
+      DEFAULT_GUARD_BUNDLE.secretRules
+    );
+    assert.equal(envBlock.matched, true);
+    assert.equal(envBlock.ruleId, 'env_secret_file');
+
+    const envExampleOk = checkSecretShieldTool(
+      { tool: 'Write', file_path: '.env.example', content: 'API_KEY=your_api_key_here\nDATABASE_URL=postgres://user:pass@localhost/db' },
+      DEFAULT_GUARD_BUNDLE.secretRules
+    );
+    assert.equal(envExampleOk.matched, false);
+
+    // Tracked CSV blocked, fixtures/ CSV allowed!
+    const csvBlock = checkSecretShieldTool(
+      { tool: 'Write', file_path: 'customers.csv', content: 'name,ssn\nJane,123' },
+      DEFAULT_GUARD_BUNDLE.secretRules
+    );
+    assert.equal(csvBlock.matched, true);
+    assert.equal(csvBlock.ruleId, 'tracked_spreadsheet_data');
+
+    const fixtureOk = checkSecretShieldTool(
+      { tool: 'Write', file_path: 'fixtures/sample-vendors.csv', content: 'name,status\nAcme,approved' },
+      DEFAULT_GUARD_BUNDLE.secretRules
+    );
+    assert.equal(fixtureOk.matched, false);
+
+    // git add .env blocked
+    const gitAddEnv = checkSecretShieldTool(
+      { tool: 'Bash', command: 'git add -f .env' },
+      DEFAULT_GUARD_BUNDLE.secretRules
+    );
+    assert.equal(gitAddEnv.matched, true);
+    assert.equal(gitAddEnv.ruleId, 'git_add_env');
+  });
+});
+
+describe('app-builder-guard Phase 3 (Live Verify & Push Gate)', () => {
+  test('blocks git push / gh pr create when dirty source files have not been verified', () => {
+    assert.equal(isSourceCodeFile('src/app/page.tsx'), true);
+    assert.equal(isSourceCodeFile('.claude/plan.md'), false);
+    assert.equal(isVerifyBashCommand('npm run build', DEFAULT_GUARD_BUNDLE.deployContract), true);
+    assert.equal(isVerifyBashCommand('pytest -q', DEFAULT_GUARD_BUNDLE.deployContract), true);
+
+    const blockedPush = checkVerifyBeforePush(
+      { tool: 'Bash', command: 'git push origin main' },
+      DEFAULT_GUARD_BUNDLE.deployContract,
+      { dirtyFileCount: 2, verifiedSinceLastEdit: false }
+    );
+    assert.equal(blockedPush.matched, true);
+    assert.equal(blockedPush.phase, 'verify_and_ship');
+
+    const okPush = checkVerifyBeforePush(
+      { tool: 'Bash', command: 'git push origin main' },
+      DEFAULT_GUARD_BUNDLE.deployContract,
+      { dirtyFileCount: 2, verifiedSinceLastEdit: true }
+    );
+    assert.equal(okPush.matched, false);
+  });
+});
+
+describe('app-builder-guard session-start.mjs layered config & checkpoint.mjs snapshots', () => {
+  test('loadMergedGuardConfig merges layered folders and runSessionStart writes guard-bundle.json', async () => {
+    const root = await makeTempDir('abg-layers-');
+    try {
+      const home = path.join(root, 'home');
+      const repo = path.join(root, 'repo');
+      const dataDir = path.join(root, 'plugin-data');
+
+      // Org global override: custom auth-and-data.md
+      await fs.mkdir(path.join(home, '.claude', 'app-builder-guard'), { recursive: true });
+      await fs.writeFile(
+        path.join(home, '.claude', 'app-builder-guard', 'auth-and-data.md'),
+        'Use Acme Okta SSO middleware and Postgres RDS.'
+      );
+
+      // Repo-local override: custom secret pattern & disable specFirst
+      await fs.mkdir(path.join(repo, '.app-builder-guard'), { recursive: true });
+      await fs.writeFile(
+        path.join(repo, '.app-builder-guard', 'config.json'),
+        JSON.stringify({ phases: { specFirst: false } })
+      );
+      await fs.writeFile(
+        path.join(repo, '.app-builder-guard', 'secret-rules.json'),
+        JSON.stringify({
+          secretPatterns: [
+            {
+              id: 'acme_internal_token',
+              pattern: '\\bacme_sec_[A-Za-z0-9]{12,}\\b',
+              reason: 'Acme internal token detected.',
+            },
+          ],
+        })
+      );
+
+      const merged = await loadMergedGuardConfig({ cwd: repo, homeDir: home });
+      assert.equal(merged.phases.specFirst, false);
+      assert.equal(merged.phases.secretShield, true);
+      assert.ok(merged.authAndData.includes('Acme Okta SSO'));
+      // Custom secret rule merged WITH built-in secret rules (does not drop anthropic_key!)
+      const ids = merged.secretRules.secretPatterns.map((r) => r.id);
+      assert.ok(ids.includes('acme_internal_token'));
+      assert.ok(ids.includes('anthropic_key'));
+
+      const res = await runSessionStart({ cwd: repo, pluginDataDir: dataDir, homeDir: home });
+      assert.ok(res.additionalContext.includes('Acme Okta SSO'));
+      assert.ok(res.additionalContext.length <= MAX_CONTEXT_CHARS);
+
+      const saved = JSON.parse(await fs.readFile(path.join(dataDir, 'guard-bundle.json'), 'utf8'));
+      assert.equal(saved.phases.specFirst, false);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test('checkpoint.mjs creates out-of-band snapshot without polluting git log and restores cleanly', async () => {
+    const repo = await makeTempDir('abg-cp-');
+    try {
+      execFileSync('git', ['init'], { cwd: repo, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: repo, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repo, stdio: 'ignore' });
+
+      await fs.writeFile(path.join(repo, 'app.txt'), 'version-1-committed\n');
+      execFileSync('git', ['add', 'app.txt'], { cwd: repo, stdio: 'ignore' });
+      execFileSync('git', ['commit', '-m', 'initial'], { cwd: repo, stdio: 'ignore' });
+
+      // Modify app.txt (uncommitted working version) and capture checkpoint
+      await fs.writeFile(path.join(repo, 'app.txt'), 'version-2-working\n');
+      const cp = await createCheckpoint(repo, { label: 'working version' });
+      assert.equal(cp.created, true);
+      assert.ok(cp.ref.startsWith('refs/app-builder-guard/checkpoints/cp-'));
+
+      // Verify real git log STILL has only 1 commit (never polluted!)
+      const logCount = execFileSync('git', ['rev-list', '--count', 'HEAD'], {
+        cwd: repo,
+        encoding: 'utf8',
+      }).trim();
+      assert.equal(logCount, '1');
+
+      // Simulate broken edit on next turn, then restore via restoreCheckpoint
+      await fs.writeFile(path.join(repo, 'app.txt'), 'version-3-BROKEN\n');
+      const cps = listCheckpoints(repo);
+      assert.equal(cps.length, 1);
+
+      const restored = restoreCheckpoint(repo);
+      assert.equal(restored.restored, true);
+      const restoredContent = await fs.readFile(path.join(repo, 'app.txt'), 'utf8');
+      assert.equal(restoredContent.trim(), 'version-2-working');
+    } finally {
+      await fs.rm(repo, { recursive: true, force: true });
+    }
+  });
+});
