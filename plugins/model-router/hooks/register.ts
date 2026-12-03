@@ -864,7 +864,14 @@ export function register(on: any, options?: RegisterOptions): void {
       return next(e);
     }
 
-    const decision = decideSubagentRoute(e?.input);
+    // Claude Code 2.1.333 passes Agent parameters flat on `e` (e.subagent_type, e.description,
+    // e.prompt, e.model), while older/mock harnesses nest them under `e.input`. Support both.
+    const hasNestedInput = Boolean(e?.input && typeof e.input === 'object');
+    const toolParams = hasNestedInput ? e.input : e;
+    const withModel = (model: string) =>
+      hasNestedInput ? { ...e, input: { ...e.input, model } } : { ...e, model };
+
+    const decision = decideSubagentRoute(toolParams);
 
     if (decision.action === 'preserve') {
       await emit(
@@ -875,7 +882,7 @@ export function register(on: any, options?: RegisterOptions): void {
           sessionHash: state.sessionHash,
           mode,
           strategy,
-          modelRequested: typeof e?.input?.model === 'string' ? e.input.model : undefined,
+          modelRequested: typeof toolParams?.model === 'string' ? toolParams.model : undefined,
           reason: decision.reason,
         })
       );
@@ -896,13 +903,7 @@ export function register(on: any, options?: RegisterOptions): void {
           reason: decision.reason,
         })
       );
-      return next({
-        ...e,
-        input: {
-          ...(e?.input ?? {}),
-          model: decision.model,
-        },
-      });
+      return next(withModel(decision.model));
     }
 
     const subText = decision.promptText ?? '';
@@ -966,13 +967,7 @@ export function register(on: any, options?: RegisterOptions): void {
       })
     );
 
-    return next({
-      ...e,
-      input: {
-        ...(e?.input ?? {}),
-        model: subModel,
-      },
-    });
+    return next(withModel(subModel));
   });
 }
 
