@@ -49,6 +49,9 @@ claude --plugin-dir ./plugins/model-router
 
 ```text
 /plugin install model-router --marketplace bagude/model-router
+
+# Optional sibling plugin: progressive-disclosure Meta-MCP gateway (~650 tokens constant)
+/plugin install mcp-hub --marketplace bagude/model-router
 ```
 
 ### Runtime Modes (`pluginConfigs` / `userConfig`)
@@ -96,7 +99,13 @@ model-router/
 │   │   ├── telemetry.ts                     # Recursive zero-prompt-text metadata scrubber
 │   │   └── scripts/                         # session-start.mjs & pre-compact.mjs
 │   ├── skills/handoff/SKILL.md              # /handoff skill for clean task resets
-│   └── tests/                               # router.test.ts (claude plugin test) + policy.unit.mjs
+│   ├── skills/context-audit/SKILL.md        # /context-audit skill for MCP/startup bloat
+│   └── tests/                               # router.test.ts + policy.unit.mjs + session-start.unit.mjs
+├── plugins/mcp-hub/                         # Optional sibling Meta-MCP plugin ("One MCP to Rule Them All")
+│   ├── .claude-plugin/plugin.json           # Plugin manifest + userConfig.configPath
+│   ├── .mcp.json                            # Registers mcp-hub stdio server
+│   ├── src/                                 # Zero-dependency progressive-disclosure MCP gateway
+│   └── tests/                               # End-to-end 150-tool bloat vs 4-tool hub test suite
 ├── infra/managed-settings/                  # Enterprise non-merging group configs, linter & fleet check
 ├── evals/                                   # 42-case scrubbed benchmark, live spike & telemetry reporter
 ├── docs/
@@ -133,6 +142,7 @@ For organization-wide deployment via Claude Enterprise server-managed settings:
 - [Real-Session Benchmark — Developer 1 (958 Turns)](./docs/benchmark-2026-12.md)
 - [Real-Session Benchmark — Developer 2 (728 Turns + 194 Subagents)](./docs/benchmark-2026-12-dev2.md)
 - [Phase 0 Live Spike Report & FinOps Caveats](./docs/phase0-live-spike.md)
-- [Plugin Documentation](./plugins/model-router/README.md)
+- [Plugin Documentation (`model-router`)](./plugins/model-router/README.md)
+- [Meta-MCP Gateway Documentation (`mcp-hub`)](./plugins/mcp-hub/README.md)
 - [Security Policy](./SECURITY.md)
 - [Contributing Guide](./CONTRIBUTING.md)
