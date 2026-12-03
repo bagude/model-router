@@ -1,6 +1,6 @@
 # model-router Plugin
 
-`model-router` is an open-source Claude Code plugin/mod that combines policy-driven model tier routing (`Haiku` / `Sonnet` / `Opus`), guarded subagent routing, zero-prompt-text telemetry, context hygiene hooks (`SessionStart` / `PreCompact`), and a `/handoff` skill.
+`model-router` v0.2 is an open-source Claude Code plugin/mod that combines cache-safe `turn.step` effort modulation (`low` / `medium` / `high`), guarded subagent model routing (`Haiku` / `Sonnet` / `Opus`), active context-hygiene nudges, zero-prompt-text telemetry, context hooks (`SessionStart` / `PreCompact`), and a `/handoff` skill.
 
 ## Install
 
@@ -20,9 +20,9 @@ claude --plugin-dir ./plugins/model-router
 
 | Component | Path | Purpose |
 | :--- | :--- | :--- |
-| Plugin manifest | `.claude-plugin/plugin.json` | Metadata + `userConfig` declarations (`mode`, `allowCrossModelThinkingSwitch`, `telemetry`). |
+| Plugin manifest | `.claude-plugin/plugin.json` | Metadata + `userConfig` declarations (`mode`, `strategy`, `allowCrossModelThinkingSwitch`, `telemetry`, `jsonlPath`). |
 | Hook registry | `hooks/hooks.json` | Registers the TypeScript mod (`register.ts`) plus `SessionStart` and `PreCompact` scripts. |
-| Model router mod | `hooks/register.ts` | Lifecycle hooks, 0 ms pre-router, Haiku rubric classifier, upward monotonic ratchet, and guarded `Agent` subagent routing. |
+| Model router mod | `hooks/register.ts` | Lifecycle hooks, 0 ms pre-router, context-aware Haiku classifier, cache-safe `effort` modulation, active context-hygiene nudges, and guarded `Agent` subagent routing. |
 | SessionStart hook | `hooks/scripts/session-start.mjs` | Injects `.claude/brief.md` (or `BRIEF.md`) and `.claude/handoff/latest.md`, capped safely at 4,000 characters. |
 | PreCompact hook | `hooks/scripts/pre-compact.mjs` | Preserves goal, decisions, modified files & test status, blockers, and active routing rationale across compaction. |
 | Handoff skill | `skills/handoff/SKILL.md` | Writes concise task state to `.claude/handoff/latest.md` and prompts `/clear` for a clean next-task boundary. |
@@ -31,8 +31,9 @@ claude --plugin-dir ./plugins/model-router
 
 | Key | Type | Values / Default | Description |
 | :--- | :--- | :--- | :--- |
-| `mode` | `string` | `"off"` \| `"shadow"` \| `"live"` *(default: `"live"`)* | `"off"` disables routing and classifier calls; `"shadow"` classifies silently; `"live"` actively routes turns |
-| `allowCrossModelThinkingSwitch` | `boolean` | `false` *(default)* \| `true` | Permits mid-session upward model switching after thinking blocks appear in history |
+| `mode` | `string` | `"off"` \| `"shadow"` \| `"live"` *(default: `"live"`)* | `"off"` disables routing and classifier calls; `"shadow"` classifies silently; `"live"` applies routing |
+| `strategy` | `string` | `"subagents-only"` \| `"balanced"` \| `"aggressive"` *(default: `"balanced"`)* | `"balanced"` holds main-thread model (zero cache rebuilds), modulates `effort` (`low`/`medium`/`high`), escalates Turn-1 mutating `risk_action` to `Opus`, and routes subagents; `"subagents-only"` routes subagents only (`0` main classifier calls); `"aggressive"` enables Turn-1/post-`/clear` main-thread `Haiku`/`Sonnet`/`Opus` switching |
+| `allowCrossModelThinkingSwitch` | `boolean` | `false` *(default)* \| `true` | Permits mid-session upward model switching after thinking blocks appear in history (`aggressive` strategy) |
 | `telemetry` | `string` | `"otel"` *(default)* \| `"jsonl"` \| `"both"` \| `"none"` | `otel` sends metadata-only `model_router_*` records to the operator's telemetry collector via `$.telemetry.log({ to: "collector", event, attributes })`; `jsonl` appends them to a local file; never logs prompt text |
 | `jsonlPath` | `string` | absolute path *(default: `model-router-metrics.jsonl` in the plugin's data folder)* | Where `jsonl` / `both` write. Rotated to `<path>.1` at about 3.5 MB. Read it with `npm run telemetry:report -- --input <path>` |
 

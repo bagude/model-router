@@ -1,4 +1,12 @@
-import type { Certainty, RiskAction, RouterMode, Scope, Tier } from './rubric.ts';
+import type {
+  Certainty,
+  EffortLevel,
+  RiskAction,
+  RouterMode,
+  RouterStrategy,
+  Scope,
+  Tier,
+} from './rubric.ts';
 
 export const FORBIDDEN_TELEMETRY_KEYS = [
   'prompt',
@@ -23,14 +31,17 @@ export interface RouterMetricEvent {
   eventType: string;
   sessionHash: string;
   mode: RouterMode;
+  strategy?: RouterStrategy;
   tier?: Tier | null;
   candidateTier?: Tier | null;
+  effort?: EffortLevel | null;
   certainty?: Certainty;
   scope?: Scope;
   riskAction?: RiskAction;
   modelRequested?: string;
   modelUsed?: string;
   inputTokens?: number;
+  totalContextTokens?: number;
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
   outputTokens?: number;

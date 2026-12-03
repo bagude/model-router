@@ -23,10 +23,10 @@ This document describes the hardened reference architecture implemented in this 
 | :--- | :--- | :--- |
 | **Admin Baseline** | Enterprise org/role settings (`infra/managed-settings/`) | Sonnet default, per-role effort caps, Fable entitlement gating on Chat, Projects, Cowork, and Claude Code |
 | **Built-In Security Guard** | `prependPlugins[0]` (`cc-plugin-sec-default@builtin`) | Enforces enterprise policy boundaries and `allowManagedModsOnly: true` strictly ahead of `model-router` |
-| **Deterministic Pre-Router** | `prompt.submit` handler (`hooks/policy.ts`, 0 ms) | Honors `/model` locks, `--model` flags, `#pins`, short approvals (`"Yes, do it"`), control commands, `--resume`, and the `24k`-token Haiku context ceiling |
-| **Hardened Haiku Classifier** | `$.model.complete` (`hooks/rubric.ts`) | Lean ~300-token rubric over truncated, XML-delimited input returning `{ tier, certainty, scope, risk_action }` |
-| **Asymmetric Monotonic Policy** | `turn.step`, `turn.complete`, `command.run`, `config.set`, `classic.PostModelSwitch`, `session.start` (`hooks/register.ts`) | Ratchets upward only (`Haiku → Sonnet → Opus`), resets downward only on `/clear` / `/new`, enforces thinking-signature safety gate, tracks Haiku struggle loops |
-| **Guarded Subagent Router** | `tool.call` on `Agent` tool (`hooks/policy.ts`) | Preserves explicit agent `model` declarations (`Explore`, pinned Opus reviewers) at 0 ms overhead; exempts read-only workers from `risk_action → Opus` |
+| **Deterministic Pre-Router** | `prompt.submit` handler (`hooks/policy.ts`, 0 ms) | Honors `/model` locks, `--model` flags, `#pins`, short approvals (`"Yes, do it"` → `effort: "low"`), control commands, `--resume`, and the real `100k`-token Haiku total-context ceiling |
+| **Context-Aware Haiku Classifier** | `$.model.complete` (`hooks/rubric.ts`) | Structured JSON rubric over truncated, XML-delimited input plus sanitized `<previous_assistant_reply>` (last 1,000 chars) returning `{ tier, certainty, scope, risk_action }` |
+| **Strategy Engine (`balanced` / `subagents-only` / `aggressive`)** | `turn.step`, `turn.complete`, `command.run`, `config.set`, `classic.PostModelSwitch`, `session.start` (`hooks/register.ts`) | Default `balanced` holds baseline model (zero cache rebuilds), modulates live-verified `turn.step` `effort` (`low`/`medium`/`high`), promotes Turn-1 mutating `risk_action` to Opus, and emits active context-hygiene nudges; `aggressive` adds Turn-1/post-`/clear` main-thread `Haiku`/`Sonnet`/`Opus` monotonic escalation |
+| **Guarded Subagent Router** | `tool.call` on `Agent` tool (`hooks/policy.ts`) | Preserves explicit agent `model` declarations at 0 ms overhead, routes `Explore` / read-only workers to `Haiku`, and classifies unspecified workers (`description + prompt`, cache-cold `allowMediumHaiku: true`) |
 | **Context Hygiene & `/handoff`** | `SessionStart` & `PreCompact` scripts + `skills/handoff/SKILL.md` | Loads project brief + latest handoff file (capped `<= 4,000` chars), guides compaction, and makes clean `/handoff` + `/clear` habitual |
 | **Zero-Prompt Telemetry** | `$.telemetry.log({ to: "collector", event, attributes })` (`hooks/telemetry.ts`) | Recursively strips all forbidden prompt-text keys; emits `model_router_<event_type>` collector records with snake_case metadata attributes only |
 
@@ -52,20 +52,20 @@ Instead of borrowing external probability thresholds (`0.85 / 0.60 / 0.30`) for 
 ```
 
 Deterministic code enforces:
-1. Active `/model`, `--model`, `--resume`, or inline `#pin` wins unconditionally.
-2. Any mutating `risk_action !== "none"` escalates to `complex` (Opus). Passive mentions of `"billing"`, `"prod"`, or `"iam"` in unit-test mocks, docs, or read-only lookups stay `"none"`.
-3. `mechanical` (Haiku) is accepted **only** when `certainty === "high"`, `scope === "local"`, `lastInputTokens < 24_000`, and the deterministic structural complexity anti-downgrade floor does not trigger.
-4. `routine` with `certainty === "low"` or `scope === "cross_service"` promotes to `complex` (Opus).
-5. Any timeout, API error, or unparseable JSON fails open to `maxTier(currentTier, 'routine')` (Sonnet).
+1. Active `/model`, `--model`, `--resume`, or inline `#pin` wins unconditionally across every strategy.
+2. Any mutating `risk_action !== "none"` escalates to `complex` (`Opus`, `effort: "high"` on Turn 1 / fresh session; `effort: "high"` without cache rebuild mid-session in `balanced` mode). Passive mentions of `"billing"`, `"prod"`, or `"iam"` in unit-test mocks, docs, or read-only lookups stay `"none"`.
+3. `mechanical` (Haiku) is accepted **only** when `scope === "local"`, `certainty === "high"` (or `"medium"` when `allowMediumHaiku` is enabled on cache-cold subagents / Turn 1), `totalContextTokens < 100_000` (computed from `input + cacheRead + cacheWrite`, aligned to Haiku 5.5's 100k 5× pricing cliff), and the deterministic structural complexity anti-downgrade floor does not trigger.
+4. `routine` with `certainty === "low"` **stays `routine` (`Sonnet` / `effort: "medium"`)**—v0.2 removed v0.1's `routine + low → Opus` inflation after both real-session benchmarks showed ~80% low certainty on conversational prompts caused `+21%` to `+37%` spend inflation. Only `scope === "cross_service"` promotes routine to `complex`.
+5. Any timeout, API error, or unparseable JSON fails open to `routine` (`Sonnet` / `effort: "medium"`).
 
 ### 3. Verified Claude Code `2.1.333` Runtime Constraints
-Live testing against Claude Code `2.1.333` verified four critical platform behaviors reflected in the implementation:
+Live testing against Claude Code `2.1.333` verified critical platform behaviors reflected in v0.2:
 - **`$` passes only to top-level functions:** The mod static compiler accepts `$` as an argument only to a function declared at the top level of the same file or imported from the module's own files; it refuses `$` bound, captured in a closure, spread or returned. Engine calls are spelled `$.noun.event(...)`.
 - **Telemetry is a collector record:** `$.telemetry.log` without `to: "collector"` is read as an Anthropic first-party row, which a third-party plugin cannot send. The event name and attribute keys must be lowercase snake_case (at most 64 chars), at most 32 attributes, and a string over 36 chars or with characters outside `[A-Za-z0-9_-]` is sent as `<REDACTED>`.
 - **No append in `$.fs`:** The JSONL sink appends by stat, read and a whole-file write conditioned on the version read (`ifVersion`), and rotates to `<path>.1` before the file nears the 4 MiB `$.fs.read` limit.
 - **Zero `node:*` imports in mods:** Hook modules can only import relative files and `"claude-code"`. Session hashing (`state.ts`) and telemetry scrubbing (`telemetry.ts`) are 100% pure JS/TS.
-- **`userConfig` declaration mandatory:** Every `pluginConfigs["model-router@..."].options` key (`mode`, `allowCrossModelThinkingSwitch`, `telemetry`) must be declared in `.claude-plugin/plugin.json` under `userConfig`, and unset string options arrive as `""` rather than `undefined`.
-- **Adaptive thinking on `claude-haiku-5-5`:** Passing `{ thinking: false }` on `turn.step` is ignored by `claude-haiku-5-5`, which may still emit adaptive thinking blocks. Accordingly, `allowCrossModelThinkingSwitch` defaults to `false`, safely deferring mid-session switches after thinking blocks appear with a `/handoff + /clear` hint rather than risking HTTP `400 Invalid signature in thinking block`.
+- **`userConfig` declaration mandatory:** Every `pluginConfigs["model-router@..."].options` key (`mode`, `strategy`, `allowCrossModelThinkingSwitch`, `telemetry`, `jsonlPath`) must be declared in `.claude-plugin/plugin.json` under `userConfig`, and unset string options arrive as `""` rather than `undefined`.
+- **Live-verified `turn.step` `effort` patching (replacing dead `thinking: false`):** Live probing on Claude Code `2.1.333` confirmed `turn.step` exposes `{ turnId, index, model, effort, messageCount }`. While `{ thinking: false }` is ignored on `claude-haiku-5-5`, patching `effort: "low"` suppresses thinking tokens (`thinkingTok=0`) and switching `effort: "low"` ↔ `"high"` preserves **100% of the prompt cache** across turns. Meanwhile, `allowCrossModelThinkingSwitch` remains `false` by default in `aggressive` mode to defer cross-model switches once thinking blocks appear (raising `effort` to `"high"` instead).
 
 ---
 

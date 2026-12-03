@@ -135,6 +135,7 @@ describe("render.mjs", () => {
       assert.equal(shadow.pluginConfigs[SEC_DEFAULT_PLUGIN].options.allowManagedModsOnly, true);
       assert.deepEqual(shadow.pluginConfigs["model-router@model-router-pilot"].options, {
         mode: "shadow",
+        strategy: "balanced",
         allowCrossModelThinkingSwitch: false,
         telemetry: "otel",
       });
@@ -143,15 +144,17 @@ describe("render.mjs", () => {
       const live = readGroup("pilot-live");
       assert.equal(live.extraKnownMarketplaces["model-router-pilot"].source.ref, "pilot-v1");
       assert.equal(live.pluginConfigs["model-router@model-router-pilot"].options.mode, "live");
+      assert.equal(live.pluginConfigs["model-router@model-router-pilot"].options.strategy, "balanced");
       assert.equal(live.pluginConfigs[SEC_DEFAULT_PLUGIN].options.allowManagedModsOnly, true);
 
       // Phase 5: prod-rollout
       const prod = readGroup("prod-rollout");
-      assert.equal(prod.extraKnownMarketplaces["model-router-prod"].source.ref, "v0.1.0");
+      assert.equal(prod.extraKnownMarketplaces["model-router-prod"].source.ref, "v0.2.0");
       assert.equal(prod.extraKnownMarketplaces["model-router-prod"].autoUpdate, false);
       assert.equal(prod.enabledPlugins["model-router@model-router-prod"], true);
       assert.deepEqual(prod.prependPlugins, [SEC_DEFAULT_PLUGIN, "model-router@model-router-prod"]);
       assert.equal(prod.pluginConfigs["model-router@model-router-prod"].options.mode, "live");
+      assert.equal(prod.pluginConfigs["model-router@model-router-prod"].options.strategy, "balanced");
       assert.equal(prod.pluginConfigs[SEC_DEFAULT_PLUGIN].options.allowManagedModsOnly, true);
 
       // --check passes when up to date
@@ -252,6 +255,23 @@ describe("lint.mjs security & governance rules", () => {
       });
       const res = lintConfig(cfg, "prod-rollout");
       assert.equal(res.errors.length, 0, `Expected mode=${validMode} to pass, got: ${res.errors}`);
+    }
+
+    const invalidStrategy = makeValidConfig({
+      pluginConfigs: {
+        "model-router@model-router-prod": { options: { strategy: "yolo" } },
+      },
+    });
+    assert.ok(lintConfig(invalidStrategy, "prod-rollout").errors.some((e) => e.includes("[Rule 3]")));
+
+    for (const validStrategy of ["subagents-only", "balanced", "aggressive"]) {
+      const cfg = makeValidConfig({
+        pluginConfigs: {
+          "model-router@model-router-prod": { options: { strategy: validStrategy } },
+        },
+      });
+      const res = lintConfig(cfg, "prod-rollout");
+      assert.equal(res.errors.length, 0, `Expected strategy=${validStrategy} to pass, got: ${res.errors}`);
     }
   });
 

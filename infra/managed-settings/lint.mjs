@@ -24,6 +24,7 @@ const __dirname = path.dirname(__filename);
 
 export const SEC_DEFAULT_PLUGIN = "cc-plugin-sec-default@builtin";
 export const VALID_ROUTER_MODES = new Set(["off", "shadow", "live"]);
+export const VALID_ROUTER_STRATEGIES = new Set(["subagents-only", "balanced", "aggressive"]);
 export const SEMVER_TAG_RE = /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 export const FORBIDDEN_PROD_REFS = new Set(["main", "master", "head", "latest"]);
 
@@ -138,6 +139,16 @@ export function lintConfig(config, rawGroupName) {
       );
     }
 
+    const strategy = config?.pluginConfigs?.[pluginId]?.options?.strategy;
+    if (
+      strategy !== undefined &&
+      (typeof strategy !== "string" || !VALID_ROUTER_STRATEGIES.has(strategy))
+    ) {
+      errors.push(
+        `[Rule 3][${groupName}] Enabled router plugin "${pluginId}" options.strategy must be in ["subagents-only", "balanced", "aggressive"] (found ${JSON.stringify(strategy)}).`
+      );
+    }
+
     const marketplaceName = pluginId.slice("model-router@".length);
     if (
       marketplaceName !== "builtin" &&
@@ -157,6 +168,15 @@ export function lintConfig(config, rawGroupName) {
         if (mode !== undefined && (typeof mode !== "string" || !VALID_ROUTER_MODES.has(mode))) {
           errors.push(
             `[Rule 3][${groupName}] pluginConfigs["${pluginId}"].options.mode must be in ["off", "shadow", "live"] (found ${JSON.stringify(mode)}).`
+          );
+        }
+        const strategy = pluginCfg?.options?.strategy;
+        if (
+          strategy !== undefined &&
+          (typeof strategy !== "string" || !VALID_ROUTER_STRATEGIES.has(strategy))
+        ) {
+          errors.push(
+            `[Rule 3][${groupName}] pluginConfigs["${pluginId}"].options.strategy must be in ["subagents-only", "balanced", "aggressive"] (found ${JSON.stringify(strategy)}).`
           );
         }
       }

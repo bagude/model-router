@@ -25,6 +25,7 @@
     "model-router@model-router-pilot": {
       "options": {
         "mode": "shadow",
+        "strategy": "balanced",
         "allowCrossModelThinkingSwitch": false,
         "telemetry": "otel"
       }

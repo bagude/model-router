@@ -1,7 +1,7 @@
 {
   "name": "model-router",
-  "version": "0.1.0",
-  "description": "Organization model router plugin providing policy-driven model tier selection, session brief and handoff context injection, compaction preservation rules, and the /handoff skill.",
+  "version": "0.2.0",
+  "description": "Cache-safe Claude Code model & effort router: guarded subagent routing, per-step effort modulation, active context hygiene nudges, compaction guardrails, and /handoff skill.",
   "author": {
     "name": "bagude",
     "email": "bagude@users.noreply.github.com"
@@ -20,6 +20,12 @@
       "type": "string",
       "title": "Router Mode",
       "description": "Runtime operating mode: off (kill switch), shadow (classify and log only), or live (route requests).",
+      "sensitive": false
+    },
+    "strategy": {
+      "type": "string",
+      "title": "Routing Strategy",
+      "description": "Routing preset: balanced (default: cache-safe main-thread effort routing + risk Opus + subagents + context nudges), subagents-only (zero main-thread overhead), or aggressive (adds Turn-1/post-clear Haiku main-thread routing under 100k context).",
       "sensitive": false
     },
     "allowCrossModelThinkingSwitch": {

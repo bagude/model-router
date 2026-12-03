@@ -1,12 +1,18 @@
 // @ts-expect-error Node 26 native TypeScript requires explicit .ts extensions
-import { MODEL_BY_TIER, RUBRIC_PROMPT, TIER_RANK } from './rubric.ts';
-import type { ClassifierJudgment, RouterMode } from './rubric.ts';
+import { EFFORT_BY_TIER, MODEL_BY_TIER, RUBRIC_PROMPT, TIER_RANK } from './rubric.ts';
+import type { ClassifierJudgment, EffortLevel, RouterMode, RouterStrategy } from './rubric.ts';
 // @ts-expect-error Node 26 native TypeScript requires explicit .ts extensions
 import { createInitialState, maxTier, resetRouteState } from './state.ts';
 import {
+  CONTEXT_NUDGE_TOKENS,
+  CONTEXT_NUDGE_TURNS,
   HAIKU_STRUGGLE_STEP_THRESHOLD,
+  MAX_HAIKU_CONTEXT_TOKENS,
+  MAX_HAIKU_TURNS_IN_SESSION,
+  STARTUP_BLOAT_CONTEXT_TOKENS,
   buildClassifierPayload,
   decideSubagentRoute,
+  evaluateEffort,
   evaluateJudgment,
   extractPin,
   isControlCommand,
@@ -20,6 +26,7 @@ import type { MetricSink, RouterMetricEvent } from './telemetry.ts';
 
 export interface RegisterOptions {
   mode?: RouterMode;
+  strategy?: RouterStrategy;
   allowCrossModelThinkingSwitch?: boolean;
   telemetry?: 'otel' | 'jsonl' | 'both' | 'none';
   jsonlPath?: string;
@@ -32,14 +39,18 @@ const JSONL_ROTATE_CHARS = 3_500_000;
 const JSONL_DEFAULT_FILE = 'model-router-metrics.jsonl';
 const JSONL_WRITE_ATTEMPTS = 3;
 
-// Options come only from `userConfig` / `pluginConfigs`. A mod runs with no Node
-// `process`, so environment variables (the old MODEL_ROUTER_MODE and
-// MODEL_ROUTER_ALLOW_THINKING_SWITCH) can never be read here.
 function resolveMode(raw?: string): RouterMode {
   if (raw === 'off' || raw === 'shadow' || raw === 'live') {
     return raw;
   }
   return 'live';
+}
+
+function resolveStrategy(raw?: string): RouterStrategy {
+  if (raw === 'subagents-only' || raw === 'balanced' || raw === 'aggressive') {
+    return raw;
+  }
+  return 'balanced';
 }
 
 function resolveTelemetryMode(raw?: string): 'otel' | 'jsonl' | 'both' | 'none' {
@@ -110,7 +121,6 @@ async function appendToFile($: any, path: string, text: string): Promise<void> {
       size = typeof st.size === 'number' ? st.size : 0;
       version = typeof st.version === 'number' ? st.version : undefined;
     } catch {
-      // Missing: create it, only while it is still absent.
       size = 0;
       version = 0;
     }
@@ -118,7 +128,6 @@ async function appendToFile($: any, path: string, text: string): Promise<void> {
     const existing = size > 0 ? String(await $.fs.read(path)) : '';
     let content: string;
     if (existing.length > 0 && existing.length + text.length > JSONL_ROTATE_CHARS) {
-      // Rotate: the old lines move to `<path>.1` (replacing an older one).
       await $.fs.write(`${path}.1`, existing);
       content = text;
     } else {
@@ -147,7 +156,6 @@ interface TelemetrySinks {
   jsonlFlush: Promise<void> | null;
 }
 
-// Without a configured path, metrics go to this plugin's data folder.
 async function resolveJsonlPath($: any, sinks: TelemetrySinks): Promise<string | undefined> {
   if (sinks.configuredJsonlPath) {
     return sinks.configuredJsonlPath;
@@ -177,7 +185,6 @@ async function drainJsonl($: any, sinks: TelemetrySinks): Promise<void> {
   }
 }
 
-// One writer at a time; lines queued meanwhile go out in the same drain.
 function flushJsonl($: any, sinks: TelemetrySinks): Promise<void> {
   if (!sinks.jsonlFlush) {
     sinks.jsonlFlush = drainJsonl($, sinks).finally(() => {
@@ -187,7 +194,6 @@ function flushJsonl($: any, sinks: TelemetrySinks): Promise<void> {
   return sinks.jsonlFlush;
 }
 
-// The one place a metric leaves the mod: the operator's collector and/or JSONL.
 async function emit($: any, sinks: TelemetrySinks, metric: RouterMetricEvent): Promise<void> {
   if (sinks.useOtel) {
     try {
@@ -210,8 +216,9 @@ async function emit($: any, sinks: TelemetrySinks, metric: RouterMetricEvent): P
 
 export function register(on: any, options?: RegisterOptions): void {
   const mode = resolveMode(options?.mode);
+  const strategy = resolveStrategy(options?.strategy);
   const telemetryMode = resolveTelemetryMode(options?.telemetry);
-  const allowCrossModelThinkingSwitch = options?.allowCrossModelThinkingSwitch === true;
+  const allowCrossModelThinkingSwitch = options?.allowCrossModelThinkingSwitch ?? false;
 
   const state = createInitialState();
   let lastStepModel: string | undefined;
@@ -233,6 +240,7 @@ export function register(on: any, options?: RegisterOptions): void {
     const cmd = normalizeCommandName(e?.command ?? e?.name);
     if (cmd === 'clear' || cmd === 'new' || cmd === 'reset') {
       resetRouteState(state, typeof e?.sessionId === 'string' ? e.sessionId : undefined);
+      lastStepModel = undefined;
       await emit(
         $,
         sinks,
@@ -240,6 +248,7 @@ export function register(on: any, options?: RegisterOptions): void {
           eventType: 'session_reset',
           sessionHash: state.sessionHash,
           mode,
+          strategy,
           reason: cmd,
         })
       );
@@ -253,6 +262,7 @@ export function register(on: any, options?: RegisterOptions): void {
           eventType: 'manual_override',
           sessionHash: state.sessionHash,
           mode,
+          strategy,
           tier: state.tier,
           overrideType: 'command_model',
           modelRequested: typeof e?.args === 'string' ? e.args : undefined,
@@ -272,6 +282,7 @@ export function register(on: any, options?: RegisterOptions): void {
         eventType: 'manual_override',
         sessionHash: state.sessionHash,
         mode,
+        strategy,
         tier: state.tier,
         overrideType: 'post_model_switch',
         modelRequested:
@@ -300,6 +311,7 @@ export function register(on: any, options?: RegisterOptions): void {
           eventType: 'manual_override',
           sessionHash: state.sessionHash,
           mode,
+          strategy,
           tier: state.tier,
           overrideType: 'config_set',
           modelRequested:
@@ -316,6 +328,7 @@ export function register(on: any, options?: RegisterOptions): void {
 
   on('session.start', async ($: any, e: any, next: any) => {
     resetRouteState(state, typeof e?.sessionId === 'string' ? e.sessionId : undefined);
+    lastStepModel = undefined;
     if (e?.isResumed || (e?.messageCount ?? 0) > 0) {
       state.lockedByUser = true;
       state.source = 'resumed_default';
@@ -337,9 +350,11 @@ export function register(on: any, options?: RegisterOptions): void {
       return next(e);
     }
 
+    // Inline pins (#haiku, #sonnet, #opus) always win across every strategy.
     const pinTier = extractPin(rawText);
     if (pinTier !== null) {
       state.tier = pinTier;
+      state.effort = EFFORT_BY_TIER[pinTier];
       state.lockedByUser = true;
       state.source = 'pin';
       try {
@@ -352,7 +367,9 @@ export function register(on: any, options?: RegisterOptions): void {
           eventType: 'manual_override',
           sessionHash: state.sessionHash,
           mode,
+          strategy,
           tier: pinTier,
+          effort: state.effort,
           modelRequested: MODEL_BY_TIER[pinTier],
           overrideType: 'inline_pin',
           promptCharLen: rawText.length,
@@ -361,15 +378,135 @@ export function register(on: any, options?: RegisterOptions): void {
       return next(e);
     }
 
-    if (state.lockedByUser || state.tier === 'complex') {
+    if (strategy === 'subagents-only' || state.lockedByUser) {
+      return next(e);
+    }
+
+    // --- STRATEGY: BALANCED (default) ---
+    // Holds main thread on active baseline model (zero cache rebuilds), modulates
+    // cache-safe per-step effort (low/medium/high), and only escalates model to
+    // Opus on a fresh Turn-1 / post-clear mutating risk_action.
+    if (strategy === 'balanced') {
+      if (isShortApproval(rawText)) {
+        state.effort = 'low';
+        await emit(
+          $,
+          sinks,
+          buildSafeMetric({
+            eventType: mode === 'shadow' ? 'shadow_decision' : 'effort_decision',
+            sessionHash: state.sessionHash,
+            mode,
+            strategy,
+            tier: state.tier,
+            effort: 'low',
+            promptCharLen: rawText.length,
+            reason: 'short_approval',
+          })
+        );
+        return next(e);
+      }
+
+      const { sanitized, payload } = buildClassifierPayload(
+        rawText,
+        state.lastAssistantTail || undefined
+      );
+      const startMs = Date.now();
+      let judgment: ClassifierJudgment | null = null;
+      let classifierFailed = false;
+
+      try {
+        const response = await $.model.complete({
+          model: 'haiku',
+          prompt: [{ text: RUBRIC_PROMPT }, { text: payload }],
+          maxTokens: 90,
+          timeoutMs: 3500,
+        });
+        judgment = parseClassifierJson(extractCompletionText(response));
+        if (!judgment) {
+          classifierFailed = true;
+        }
+      } catch {
+        classifierFailed = true;
+        judgment = null;
+      }
+
+      const classifierLatencyMs = Date.now() - startMs;
+      const nextEffort: EffortLevel = evaluateEffort(judgment, rawText, sanitized);
+      state.effort = nextEffort;
+
+      // Only promote main-thread model to Opus at a zero-cache-penalty boundary
+      // when an explicit mutating high-blast-radius risk_action is detected.
+      const escalatedOpus =
+        state.turnCount === 0 &&
+        !state.hasThinkingHistory &&
+        judgment !== null &&
+        judgment.risk_action !== 'none';
+      if (escalatedOpus) {
+        state.tier = 'complex';
+        state.source = 'router';
+      }
+
+      await emit(
+        $,
+        sinks,
+        buildSafeMetric({
+          eventType:
+            mode === 'shadow'
+              ? 'shadow_decision'
+              : escalatedOpus
+                ? 'route_decision'
+                : 'effort_decision',
+          sessionHash: state.sessionHash,
+          mode,
+          strategy,
+          tier: state.tier,
+          candidateTier: judgment?.tier,
+          effort: nextEffort,
+          certainty: judgment?.certainty,
+          scope: judgment?.scope,
+          riskAction: judgment?.risk_action,
+          modelRequested: escalatedOpus ? MODEL_BY_TIER.complex : undefined,
+          classifierLatencyMs,
+          promptCharLen: sanitized.charCount,
+          reason: classifierFailed
+            ? 'classifier_fallback'
+            : escalatedOpus
+              ? 'risk_action_opus'
+              : 'effort_modulated',
+        })
+      );
+
+      if (mode === 'live') {
+        try {
+          if (escalatedOpus) {
+            await $.ui.log(`[model-router] opus (risk: ${judgment?.risk_action}, effort=high)`);
+          } else {
+            await $.ui.log(`[model-router] effort=${nextEffort} (${judgment?.tier ?? 'routine'})`);
+          }
+        } catch {}
+      }
+
+      return next(e);
+    }
+
+    // --- STRATEGY: AGGRESSIVE ---
+    // Turn-1 / post-clear Haiku/Sonnet/Opus main-thread routing with real
+    // totalContextTokens < 100k ceiling, monotonic upward ratchet, effort
+    // matching, and thinking-signature safety gate.
+    if (state.tier === 'complex') {
+      state.effort = isShortApproval(rawText) ? 'low' : 'high';
       return next(e);
     }
 
     if (state.tier && isShortApproval(rawText)) {
+      state.effort = 'low';
       return next(e);
     }
 
-    const { sanitized, payload } = buildClassifierPayload(rawText);
+    const { sanitized, payload } = buildClassifierPayload(
+      rawText,
+      state.lastAssistantTail || undefined
+    );
     const startMs = Date.now();
     let judgment: ClassifierJudgment | null = null;
     let classifierFailed = false;
@@ -393,6 +530,8 @@ export function register(on: any, options?: RegisterOptions): void {
     const classifierLatencyMs = Date.now() - startMs;
     const candidate = evaluateJudgment(judgment, {
       lastInputTokens: state.lastInputTokens,
+      totalContextTokens: state.totalContextTokens,
+      allowMediumHaiku: state.turnCount === 0,
       charCount: sanitized.charCount,
       rawText,
       sanitized,
@@ -402,9 +541,10 @@ export function register(on: any, options?: RegisterOptions): void {
     const switchingUp = prevTier !== null && TIER_RANK[nextTier] > TIER_RANK[prevTier];
 
     if (switchingUp && state.hasThinkingHistory && !allowCrossModelThinkingSwitch) {
+      state.effort = 'high';
       try {
         await $.ui.log(
-          `[model-router] Escalation to ${MODEL_BY_TIER[nextTier]} deferred due to active thinking history. Run /handoff + /clear to switch models cleanly.`
+          `[model-router] Escalation to ${MODEL_BY_TIER[nextTier]} deferred due to active thinking history (effort raised to high). Run /handoff + /clear to switch models cleanly.`
         );
       } catch {}
       await emit(
@@ -414,8 +554,10 @@ export function register(on: any, options?: RegisterOptions): void {
           eventType: 'escalation_blocked_thinking',
           sessionHash: state.sessionHash,
           mode,
+          strategy,
           tier: prevTier,
           candidateTier: nextTier,
+          effort: state.effort,
           certainty: judgment?.certainty,
           scope: judgment?.scope,
           riskAction: judgment?.risk_action,
@@ -430,6 +572,7 @@ export function register(on: any, options?: RegisterOptions): void {
     }
 
     state.tier = nextTier;
+    state.effort = EFFORT_BY_TIER[nextTier];
     state.source = classifierFailed ? 'fallback' : 'router';
 
     await emit(
@@ -439,8 +582,10 @@ export function register(on: any, options?: RegisterOptions): void {
         eventType: mode === 'shadow' ? 'shadow_decision' : 'route_decision',
         sessionHash: state.sessionHash,
         mode,
+        strategy,
         tier: nextTier,
         candidateTier: candidate,
+        effort: state.effort,
         certainty: judgment?.certainty,
         scope: judgment?.scope,
         riskAction: judgment?.risk_action,
@@ -456,7 +601,9 @@ export function register(on: any, options?: RegisterOptions): void {
     );
     if (mode === 'live') {
       try {
-        await $.ui.log(`[model-router] ${MODEL_BY_TIER[nextTier]} (${nextTier})`);
+        await $.ui.log(
+          `[model-router] ${MODEL_BY_TIER[nextTier]} (${nextTier}, effort=${state.effort})`
+        );
       } catch {}
     }
 
@@ -464,8 +611,6 @@ export function register(on: any, options?: RegisterOptions): void {
   });
 
   on('turn.step', async function* ($: any, e: any, next: any): AsyncGenerator<any, any, any> {
-    // The model the engine resolved for this main-loop step; replaced below when
-    // live routing rewrites it. turn.complete carries no model of its own.
     if (!e?.agentId && typeof e?.model === 'string') {
       lastStepModel = e.model;
     }
@@ -474,7 +619,7 @@ export function register(on: any, options?: RegisterOptions): void {
       mode !== 'live' ||
       e?.agentId ||
       (state.lockedByUser && state.source !== 'pin') ||
-      !state.tier
+      (!state.tier && !state.effort)
     ) {
       return yield* next(e);
     }
@@ -490,12 +635,14 @@ export function register(on: any, options?: RegisterOptions): void {
       return yield* next(e);
     }
 
-    const patched = {
-      ...e,
-      model: MODEL_BY_TIER[state.tier],
-      ...(state.tier === 'mechanical' ? { thinking: false } : {}),
-    };
-    lastStepModel = patched.model;
+    const patched: Record<string, unknown> = { ...e };
+    if (state.tier) {
+      patched.model = MODEL_BY_TIER[state.tier];
+      lastStepModel = MODEL_BY_TIER[state.tier];
+    }
+    if (state.effort) {
+      patched.effort = state.effort;
+    }
 
     const gen = next(patched);
     let step = await gen.next();
@@ -513,52 +660,16 @@ export function register(on: any, options?: RegisterOptions): void {
   on('turn.complete', async ($: any, e: any, next: any) => {
     state.turnCount += 1;
 
+    if (typeof e?.answer === 'string' && e.answer.trim().length > 0) {
+      state.lastAssistantTail = e.answer.slice(-1000);
+    }
+
     const inputTokens =
       typeof e?.usage?.input_tokens === 'number'
         ? e.usage.input_tokens
         : typeof e?.usage?.inputTokens === 'number'
           ? e.usage.inputTokens
           : undefined;
-    if (typeof inputTokens === 'number') {
-      state.lastInputTokens = inputTokens;
-    }
-
-    if (e?.hasThinkingBlocks) {
-      state.hasThinkingHistory = true;
-    }
-
-    const turnSteps = typeof e?.stepCount === 'number' ? e.stepCount : undefined;
-    const isAborted = Boolean(e?.isAborted);
-
-    // The model the turn actually ran on, never the router's pick: in shadow mode
-    // the two differ. Undefined when no step reported one.
-    const modelUsed = typeof e?.model === 'string' ? e.model : lastStepModel;
-    lastStepModel = undefined;
-    const ranOnHaiku = typeof modelUsed === 'string' && /haiku/i.test(modelUsed);
-
-    if (
-      ranOnHaiku &&
-      ((typeof turnSteps === 'number' && turnSteps >= HAIKU_STRUGGLE_STEP_THRESHOLD) ||
-        isAborted)
-    ) {
-      state.haikuStruggleCount += 1;
-      await emit(
-        $,
-        sinks,
-        buildSafeMetric({
-          eventType: 'haiku_struggle',
-          sessionHash: state.sessionHash,
-          mode,
-          tier: state.tier,
-          modelUsed,
-          inputTokens: state.lastInputTokens,
-          turnSteps,
-          isAborted,
-          reason: isAborted ? 'aborted_on_haiku' : 'high_step_count_on_haiku',
-        })
-      );
-    }
-
     const cacheReadTokens =
       typeof e?.usage?.cache_read_input_tokens === 'number'
         ? e.usage.cache_read_input_tokens
@@ -578,6 +689,150 @@ export function register(on: any, options?: RegisterOptions): void {
           ? e.usage.outputTokens
           : undefined;
 
+    if (typeof inputTokens === 'number') {
+      state.lastInputTokens = inputTokens;
+    }
+
+    if (
+      typeof inputTokens === 'number' ||
+      typeof cacheReadTokens === 'number' ||
+      typeof cacheWriteTokens === 'number'
+    ) {
+      state.totalContextTokens =
+        (inputTokens ?? 0) + (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0);
+    }
+
+    if (e?.hasThinkingBlocks) {
+      state.hasThinkingHistory = true;
+    }
+
+    const turnSteps = typeof e?.stepCount === 'number' ? e.stepCount : undefined;
+    const isAborted = Boolean(e?.isAborted);
+
+    const modelUsed = typeof e?.model === 'string' ? e.model : lastStepModel;
+    lastStepModel = undefined;
+    const ranOnHaiku = typeof modelUsed === 'string' && /haiku/i.test(modelUsed);
+    if (ranOnHaiku) {
+      state.haikuTurnCount += 1;
+    }
+
+    if (
+      ranOnHaiku &&
+      ((typeof turnSteps === 'number' && turnSteps >= HAIKU_STRUGGLE_STEP_THRESHOLD) ||
+        isAborted)
+    ) {
+      state.haikuStruggleCount += 1;
+      await emit(
+        $,
+        sinks,
+        buildSafeMetric({
+          eventType: 'haiku_struggle',
+          sessionHash: state.sessionHash,
+          mode,
+          strategy,
+          tier: state.tier,
+          effort: state.effort,
+          modelUsed,
+          inputTokens: state.lastInputTokens,
+          totalContextTokens: state.totalContextTokens,
+          turnSteps,
+          isAborted,
+          reason: isAborted ? 'aborted_on_haiku' : 'high_step_count_on_haiku',
+        })
+      );
+    }
+
+    // Active context-hygiene nudges (non-blocking, once per window, reset on /clear).
+    if (mode !== 'off') {
+      if (
+        state.turnCount === 1 &&
+        state.totalContextTokens > STARTUP_BLOAT_CONTEXT_TOKENS &&
+        !state.nudgedStartupBloat
+      ) {
+        state.nudgedStartupBloat = true;
+        if (mode === 'live') {
+          try {
+            await $.ui.log(
+              `[model-router] Startup context is ~${Math.round(state.totalContextTokens / 1000)}k tokens. Scoping unused global MCP servers/plugins per project cuts Turn-1 cache-write spend.`
+            );
+          } catch {}
+        }
+        await emit(
+          $,
+          sinks,
+          buildSafeMetric({
+            eventType: 'startup_context_bloat',
+            sessionHash: state.sessionHash,
+            mode,
+            strategy,
+            totalContextTokens: state.totalContextTokens,
+            reason: 'turn1_above_100k',
+          })
+        );
+      }
+
+      if (
+        (state.totalContextTokens >= CONTEXT_NUDGE_TOKENS ||
+          state.turnCount >= CONTEXT_NUDGE_TURNS) &&
+        !state.nudgedContextRunaway
+      ) {
+        state.nudgedContextRunaway = true;
+        if (mode === 'live') {
+          try {
+            await $.ui.log(
+              `[model-router] Session reached ~${Math.round(state.totalContextTokens / 1000)}k context tokens (${state.turnCount} turns). Consider /handoff + /clear before starting a new task.`
+            );
+          } catch {}
+        }
+        await emit(
+          $,
+          sinks,
+          buildSafeMetric({
+            eventType: 'context_hygiene_nudge',
+            sessionHash: state.sessionHash,
+            mode,
+            strategy,
+            totalContextTokens: state.totalContextTokens,
+            turnSteps: state.turnCount,
+            reason:
+              state.totalContextTokens >= CONTEXT_NUDGE_TOKENS ? 'context_200k' : 'turns_25',
+          })
+        );
+      }
+
+      if (
+        ranOnHaiku &&
+        (state.totalContextTokens >= MAX_HAIKU_CONTEXT_TOKENS ||
+          state.haikuTurnCount >= MAX_HAIKU_TURNS_IN_SESSION) &&
+        !state.nudgedHaikuCeiling
+      ) {
+        state.nudgedHaikuCeiling = true;
+        if (mode === 'live') {
+          try {
+            await $.ui.log(
+              `[model-router] Haiku session crossed ${Math.round(state.totalContextTokens / 1000)}k tokens (${state.haikuTurnCount} Haiku turns). Run /handoff + /clear to avoid long-context Haiku rates.`
+            );
+          } catch {}
+        }
+        await emit(
+          $,
+          sinks,
+          buildSafeMetric({
+            eventType: 'haiku_ceiling_nudge',
+            sessionHash: state.sessionHash,
+            mode,
+            strategy,
+            tier: state.tier,
+            totalContextTokens: state.totalContextTokens,
+            reason:
+              state.totalContextTokens >= MAX_HAIKU_CONTEXT_TOKENS
+                ? 'haiku_100k_cliff'
+                : 'haiku_turn_cap',
+          })
+        );
+      }
+    }
+
     await emit(
       $,
       sinks,
@@ -585,9 +840,12 @@ export function register(on: any, options?: RegisterOptions): void {
         eventType: 'turn_complete',
         sessionHash: state.sessionHash,
         mode,
+        strategy,
         tier: state.tier,
+        effort: state.effort,
         modelUsed,
         inputTokens: state.lastInputTokens,
+        totalContextTokens: state.totalContextTokens,
         cacheReadTokens,
         cacheWriteTokens,
         outputTokens,
@@ -614,6 +872,7 @@ export function register(on: any, options?: RegisterOptions): void {
           eventType: 'subagent_route',
           sessionHash: state.sessionHash,
           mode,
+          strategy,
           modelRequested: typeof e?.input?.model === 'string' ? e.input.model : undefined,
           reason: decision.reason,
         })
@@ -629,6 +888,7 @@ export function register(on: any, options?: RegisterOptions): void {
           eventType: 'subagent_route',
           sessionHash: state.sessionHash,
           mode,
+          strategy,
           tier: 'mechanical',
           modelRequested: decision.model,
           reason: decision.reason,
@@ -664,6 +924,7 @@ export function register(on: any, options?: RegisterOptions): void {
           eventType: 'subagent_route',
           sessionHash: state.sessionHash,
           mode,
+          strategy,
           classifierLatencyMs: Date.now() - startMs,
           promptCharLen: subSanitized.charCount,
           reason: 'subagent_classifier_error',
@@ -675,6 +936,8 @@ export function register(on: any, options?: RegisterOptions): void {
     const classifierLatencyMs = Date.now() - startMs;
     const subTier = evaluateJudgment(subJudgment, {
       lastInputTokens: 0,
+      totalContextTokens: 0,
+      allowMediumHaiku: true,
       charCount: subSanitized.charCount,
       rawText: subText,
       sanitized: subSanitized,
@@ -688,6 +951,7 @@ export function register(on: any, options?: RegisterOptions): void {
         eventType: 'subagent_route',
         sessionHash: state.sessionHash,
         mode,
+        strategy,
         tier: subTier,
         certainty: subJudgment?.certainty,
         scope: subJudgment?.scope,

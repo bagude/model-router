@@ -2,14 +2,14 @@
   "managedSettingsPolicy": {
     "group": "prod-rollout",
     "rolloutPhase": "phase-5-prod-rollout",
-    "description": "Phase 5 Production Rollout: model-router pinned to immutable semver tag v0.1.0 with autoUpdate disabled and live routing enabled."
+    "description": "Phase 5 Production Rollout: model-router pinned to immutable semver tag v0.2.0 with autoUpdate disabled and balanced live effort/subagent routing enabled."
   },
   "extraKnownMarketplaces": {
     "model-router-prod": {
       "source": {
         "source": "github",
         "repo": "org/model-router",
-        "ref": "v0.1.0"
+        "ref": "v0.2.0"
       },
       "autoUpdate": false
     }
@@ -25,6 +25,7 @@
     "model-router@model-router-prod": {
       "options": {
         "mode": "live",
+        "strategy": "balanced",
         "allowCrossModelThinkingSwitch": false,
         "telemetry": "otel"
       }
