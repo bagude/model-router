@@ -137,6 +137,13 @@ async function ensureBundleLoaded(
   try {
     const env = await $.process.hookEnv();
     pluginDataDir = typeof env?.CLAUDE_PLUGIN_DATA === 'string' ? env.CLAUDE_PLUGIN_DATA : '';
+    // SessionStart hooks of different plugins run in parallel, so config another plugin copies into
+    // ~/.claude/app-builder-guard at session start may land after this plugin's own merge. Re-merge
+    // now (the first prompt is the first read of the bundle). Failure keeps the SessionStart bundle.
+    const root = typeof env?.CLAUDE_PLUGIN_ROOT === 'string' ? env.CLAUDE_PLUGIN_ROOT : '';
+    if (root && pluginDataDir) {
+      await $.process.run(['node', `${root.replace(/[\\/]+$/, '')}/hooks/scripts/session-start.mjs`, '--refresh'], { env });
+    }
   } catch {}
 
   if (pluginDataDir) {

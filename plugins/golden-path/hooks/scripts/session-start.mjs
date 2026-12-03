@@ -166,16 +166,28 @@ export async function runSessionStart({
   pluginDataDir = process.env.CLAUDE_PLUGIN_DATA || '',
   homeDir = homedir(),
   customPacksDir = process.env.CLAUDE_PLUGIN_OPTION_PACKSDIR || process.env.GOLDEN_PATH_PACKS_DIR || '',
+  refresh = false,
 }) {
   const packs = await loadMergedPacks({ cwd, pluginRoot, homeDir, customPacksDir });
   const ws = await detectWorkspaceState(cwd, packs);
+
+  // `refresh` re-merges the pack folders just before the first prompt, because another plugin's
+  // SessionStart hook (for example an org config plugin that copies packs into ~/.claude) runs in
+  // parallel with this one and may have written them after the first merge. SessionStart already
+  // injected guidelines for a repo-detected pack, so keep that decision; never detect a new one here.
+  let detectedPackId = ws.detectedPack?.id ?? null;
+  if (refresh) {
+    const previous = await readOptionalJson(join(pluginDataDir || '', 'packs-bundle.json'));
+    const keep = previous?.detectedPackId;
+    detectedPackId = typeof keep === 'string' && packs.some((p) => p.id === keep) ? keep : null;
+  }
 
   // Persist merged packs bundle for register.ts mod (zero manual index.json editing!)
   if (pluginDataDir) {
     try {
       await mkdir(pluginDataDir, { recursive: true });
       const bundle = {
-        detectedPackId: ws.detectedPack?.id ?? null,
+        detectedPackId,
         isGreenfield: ws.isGreenfield,
         hasBrief: ws.hasBrief,
         packs,
@@ -209,6 +221,11 @@ export async function runSessionStart({
 }
 
 async function main() {
+  if (process.argv.includes('--refresh')) {
+    // Called by the mod before the first prompt: rewrite the bundle, print nothing.
+    await runSessionStart({ cwd: process.env.CLAUDE_PROJECT_DIR || process.cwd(), refresh: true });
+    process.exit(0);
+  }
   const input = await readStdinJson();
   const cwd = typeof input.cwd === 'string' && input.cwd.trim() ? input.cwd : process.cwd();
   const { additionalContext } = await runSessionStart({ cwd });

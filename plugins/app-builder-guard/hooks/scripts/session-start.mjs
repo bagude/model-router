@@ -244,6 +244,13 @@ export async function runSessionStart({
 }
 
 async function main() {
+  if (process.argv.includes('--refresh')) {
+    // Called by the mod before the first prompt, after parallel SessionStart hooks of other plugins
+    // (for example an org config plugin copying files into ~/.claude) have finished: rewrite the
+    // bundle, print nothing.
+    await runSessionStart({ cwd: process.env.CLAUDE_PROJECT_DIR || process.cwd() });
+    process.exit(0);
+  }
   const input = await readStdinJson();
   const cwd = typeof input.cwd === 'string' && input.cwd.trim() ? input.cwd : process.cwd();
   const { additionalContext } = await runSessionStart({ cwd });
