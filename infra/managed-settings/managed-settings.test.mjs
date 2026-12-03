@@ -120,6 +120,7 @@ describe("render.mjs", () => {
       // Phase 2: everyone-else
       const everyone = readGroup("everyone-else");
       assert.equal(everyone.model, "sonnet");
+      assert.equal(everyone.env?.ENABLE_TOOL_SEARCH, "auto:5");
       assert.deepEqual(everyone.prependPlugins, [SEC_DEFAULT_PLUGIN]);
       assert.equal(everyone.pluginConfigs[SEC_DEFAULT_PLUGIN].options.allowManagedModsOnly, true);
       assert.deepEqual(everyone.enabledPlugins, {});
@@ -149,7 +150,8 @@ describe("render.mjs", () => {
 
       // Phase 5: prod-rollout
       const prod = readGroup("prod-rollout");
-      assert.equal(prod.extraKnownMarketplaces["model-router-prod"].source.ref, "v0.2.0");
+      assert.equal(prod.extraKnownMarketplaces["model-router-prod"].source.ref, "v0.2.1");
+      assert.equal(prod.env?.ENABLE_TOOL_SEARCH, "auto:5");
       assert.equal(prod.extraKnownMarketplaces["model-router-prod"].autoUpdate, false);
       assert.equal(prod.enabledPlugins["model-router@model-router-prod"], true);
       assert.deepEqual(prod.prependPlugins, [SEC_DEFAULT_PLUGIN, "model-router@model-router-prod"]);
@@ -348,6 +350,15 @@ describe("lint.mjs security & governance rules", () => {
       },
     });
     assert.ok(lintConfig(fableAutoRoute, "prod-rollout").errors.some((e) => e.includes("[Rule 5]")));
+
+    const disabledToolSearch = makeValidConfig({
+      env: { ENABLE_TOOL_SEARCH: "false" },
+    });
+    assert.ok(
+      lintConfig(disabledToolSearch, "prod-rollout").errors.some((e) =>
+        e.includes("ENABLE_TOOL_SEARCH")
+      )
+    );
   });
 
   it("Rule 6: checks group-precedence.json and warns on multi-group precedence risks", () => {

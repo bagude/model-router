@@ -256,6 +256,22 @@ export function lintConfig(config, rawGroupName) {
     }
   }
 
+  // Rule 5b: Guard against explicitly disabling deferred MCP tool search (prevents 100k-300k Turn-1 schema bloat)
+  const toolSearchFlag = config?.env?.ENABLE_TOOL_SEARCH;
+  if (
+    toolSearchFlag === false ||
+    (typeof toolSearchFlag === "string" &&
+      ["false", "0", "off", "no"].includes(toolSearchFlag.trim().toLowerCase()))
+  ) {
+    errors.push(
+      `[Rule 5][${groupName}] env.ENABLE_TOOL_SEARCH must not be disabled (${JSON.stringify(toolSearchFlag)}); disabling deferred MCP tool loading causes 100k-300k token Turn-1 schema bloat.`
+    );
+  } else if (toolSearchFlag === undefined || toolSearchFlag === "") {
+    warnings.push(
+      `[Rule 5][${groupName}] env.ENABLE_TOOL_SEARCH is not set; recommend "auto:5" to defer heavy MCP schemas on Turn 1.`
+    );
+  }
+
   return { groupName, errors, warnings };
 }
 
