@@ -285,6 +285,35 @@ describe('app-builder-guard Phase 3 (Live Verify & Push Gate)', () => {
       false
     );
   });
+
+  test('pushOrDeployToolNames gates non-shell deploy tools, exact or * wildcard', () => {
+    const dirty = { dirtyFileCount: 1, verifiedSinceLastEdit: false };
+    // Default lists no tools: an MCP deploy tool is not gated
+    assert.equal(
+      checkVerifyBeforePush({ tool: 'mcp__acme__deploy_app' }, DEFAULT_GUARD_BUNDLE.deployContract, dirty).matched,
+      false
+    );
+    const contract = {
+      ...DEFAULT_GUARD_BUNDLE.deployContract,
+      pushOrDeployToolNames: ['mcp__*__deploy_app', 'mcp__vercel__deploy'],
+    };
+    for (const tool of ['mcp__acme__deploy_app', 'mcp__claude_ai_Acme_Deploy__deploy_app', 'mcp__vercel__deploy']) {
+      const v = checkVerifyBeforePush({ tool, input: { app: 'x' } }, contract, dirty);
+      assert.equal(v.matched, true, tool);
+      assert.equal(v.ruleId, 'unverified_push_or_deploy');
+    }
+    for (const tool of ['mcp__acme__deploy_app_status', 'mcp__vercel__deployments', 'Write', 'mcp__a.b__deploy_app.x']) {
+      assert.equal(checkVerifyBeforePush({ tool }, contract, dirty).matched, false, tool);
+    }
+    assert.equal(
+      checkVerifyBeforePush({ tool: 'mcp__acme__deploy_app' }, contract, { dirtyFileCount: 1, verifiedSinceLastEdit: true }).matched,
+      false
+    );
+    assert.equal(
+      checkVerifyBeforePush({ tool: 'mcp__acme__deploy_app' }, contract, { dirtyFileCount: 0, verifiedSinceLastEdit: false }).matched,
+      false
+    );
+  });
 });
 
 describe('app-builder-guard session-start.mjs layered config & checkpoint.mjs snapshots', () => {

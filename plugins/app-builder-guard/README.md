@@ -47,7 +47,7 @@ Drop any subset of these 5 plain files into one of the auto-discovered config la
 └── deploy-contract.json  # Phase 3: Build/health verification patterns & /ship checklist
 ```
 
-Command rules (`blockedBashPatterns`, `verifyBashPatterns`, `pushOrDeployBashPatterns`) and the plan gate's scaffold check apply to commands run through both the `Bash` and the `PowerShell` tool, despite the `Bash` in their names.
+Command rules (`blockedBashPatterns`, `verifyBashPatterns`, `pushOrDeployBashPatterns`) and the plan gate's scaffold check apply to commands run through both the `Bash` and the `PowerShell` tool, despite the `Bash` in their names. `deploy-contract.json`'s `pushOrDeployToolNames` puts non-shell tools behind the same push gate, such as an MCP deploy tool: exact names, or `*` as a wildcard (`mcp__*__deploy_app`), because an MCP tool's name prefix depends on how its server was added.
 
 Or run **`/init-guard`** inside Claude Code to generate a starter `.app-builder-guard/` folder interactively.
 

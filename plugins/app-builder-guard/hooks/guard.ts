@@ -19,6 +19,11 @@ export interface DeployContractConfig {
   healthEndpoints: string[];
   verifyBashPatterns: string[];
   pushOrDeployBashPatterns: string[];
+  /**
+   * Non-shell tools that push or deploy, such as an MCP deploy tool. Exact names, or `*` as a
+   * wildcard (`mcp__*__deploy_app`), since an MCP tool's prefix depends on how its server was added.
+   */
+  pushOrDeployToolNames?: string[];
 }
 
 export interface GuardBundle {
@@ -216,6 +221,7 @@ export const DEFAULT_GUARD_BUNDLE: GuardBundle = {
       '\\bgh\\s+pr\\s+create\\b',
       '\\b(vercel|netlify|flyctl|railway|render)\\s+deploy\\b',
     ],
+    pushOrDeployToolNames: [],
   },
 };
 
@@ -546,6 +552,21 @@ export function isPushOrDeployCommand(command: string, contract: DeployContractC
   return (contract.pushOrDeployBashPatterns ?? []).some((pat) => safeRegexTest(pat, command, 'i'));
 }
 
+function toolNameGlobMatches(glob: string, toolName: string): boolean {
+  if (typeof glob !== 'string' || !glob.trim()) return false;
+  const re = glob
+    .trim()
+    .split('*')
+    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+    .join('.*');
+  return safeRegexTest(`^${re}$`, toolName, 'i');
+}
+
+export function isPushOrDeployTool(toolName: string, contract: DeployContractConfig): boolean {
+  if (!toolName) return false;
+  return (contract.pushOrDeployToolNames ?? []).some((name) => toolNameGlobMatches(name, toolName));
+}
+
 export function checkVerifyBeforePush(
   toolEvent: Record<string, unknown> | undefined,
   contract: DeployContractConfig,
@@ -555,7 +576,8 @@ export function checkVerifyBeforePush(
     return { matched: false };
   }
   const { toolName, command } = extractToolParams(toolEvent);
-  if (!isShellTool(toolName) || !isPushOrDeployCommand(command, contract)) {
+  const shellPush = isShellTool(toolName) && isPushOrDeployCommand(command, contract);
+  if (!shellPush && !isPushOrDeployTool(toolName, contract)) {
     return { matched: false };
   }
   if (opts.dirtyFileCount > 0 && !opts.verifiedSinceLastEdit) {

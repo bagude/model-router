@@ -20,5 +20,6 @@
     "\\bgit\\s+push\\b",
     "\\bgh\\s+pr\\s+create\\b",
     "\\b(vercel|netlify|flyctl|railway|render)\\s+deploy\\b"
-  ]
+  ],
+  "pushOrDeployToolNames": []
 }

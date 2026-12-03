@@ -107,6 +107,7 @@ export async function loadMergedGuardConfig({
     healthEndpoints: ['/health', '/api/health'],
     verifyBashPatterns: [],
     pushOrDeployBashPatterns: [],
+    pushOrDeployToolNames: [],
   };
 
   for (const dir of layers) {
@@ -152,6 +153,9 @@ export async function loadMergedGuardConfig({
         pushOrDeployBashPatterns: Array.isArray(dc.pushOrDeployBashPatterns)
           ? dc.pushOrDeployBashPatterns
           : deployContract.pushOrDeployBashPatterns,
+        pushOrDeployToolNames: Array.isArray(dc.pushOrDeployToolNames)
+          ? dc.pushOrDeployToolNames
+          : deployContract.pushOrDeployToolNames,
       };
     }
   }
