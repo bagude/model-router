@@ -23,9 +23,10 @@ claude --plugin-dir ./plugins/model-router
 | Plugin manifest | `.claude-plugin/plugin.json` | Metadata + `userConfig` declarations (`mode`, `strategy`, `allowCrossModelThinkingSwitch`, `telemetry`, `jsonlPath`). |
 | Hook registry | `hooks/hooks.json` | Registers the TypeScript mod (`register.ts`) plus `SessionStart` and `PreCompact` scripts. |
 | Model router mod | `hooks/register.ts` | Lifecycle hooks, 0 ms pre-router, context-aware Haiku classifier, cache-safe `effort` modulation, active context-hygiene nudges, and guarded `Agent` subagent routing. |
-| SessionStart hook | `hooks/scripts/session-start.mjs` | Injects `.claude/brief.md` (or `BRIEF.md`) and `.claude/handoff/latest.md`, capped safely at 4,000 characters. |
+| SessionStart hook | `hooks/scripts/session-start.mjs` | Injects `.claude/brief.md` (or `BRIEF.md`), `.claude/handoff/latest.md`, and a zero-secret `Connected MCP Systems` discovery directory (optional `.claude/mcp-directory.json`), capped safely at 4,000 characters. |
 | PreCompact hook | `hooks/scripts/pre-compact.mjs` | Preserves goal, decisions, modified files & test status, blockers, and active routing rationale across compaction. |
 | Handoff skill | `skills/handoff/SKILL.md` | Writes concise task state to `.claude/handoff/latest.md` and prompts `/clear` for a clean next-task boundary. |
+| Context Audit skill | `skills/context-audit/SKILL.md` | Audits Turn-1 MCP/plugin/`CLAUDE.md` bloat and proposes `ENABLE_TOOL_SEARCH=auto:5` + `.mcp.json` + `.claude/mcp-directory.json` cleanup. |
 
 ## Configuration (`userConfig` / `pluginConfigs`)
 

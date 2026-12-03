@@ -5,15 +5,15 @@
     "email": "bagude@users.noreply.github.com"
   },
   "metadata": {
-    "description": "Open-source Claude Code plugins for cache-safe effort modulation, subagent model routing, cost governance, and context hygiene.",
-    "version": "0.2.0"
+    "description": "Open-source Claude Code plugins for cache-safe effort modulation, subagent model routing, MCP context hygiene, and cost governance.",
+    "version": "0.2.1"
   },
   "plugins": [
     {
       "name": "model-router",
       "source": "./plugins/model-router",
-      "description": "Cache-safe Claude Code effort modulation (low/medium/high), subagent model routing, active context-hygiene nudges, zero-prompt telemetry, and /handoff skill.",
-      "version": "0.2.0",
+      "description": "Cache-safe Claude Code effort modulation (low/medium/high), subagent model routing, MCP deferred-discovery & /context-audit hygiene, zero-prompt telemetry, and /handoff skill.",
+      "version": "0.2.1",
       "author": {
         "name": "bagude",
         "email": "bagude@users.noreply.github.com"

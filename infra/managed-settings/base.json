@@ -6,6 +6,9 @@
   },
   "model": "sonnet",
   "effortLevel": "medium",
+  "env": {
+    "ENABLE_TOOL_SEARCH": "auto:5"
+  },
   "availableModels": [
     "haiku",
     "sonnet",

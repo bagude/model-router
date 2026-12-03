@@ -1,6 +1,6 @@
 {
   "name": "model-router",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "license": "MIT",
   "type": "module",
   "description": "Open-source Claude Code model routing plugin, Enterprise managed-settings config-as-code, offline benchmark suite, and live Phase 0 verification harness.",
@@ -8,7 +8,7 @@
     "node": ">=26.0.0"
   },
   "scripts": {
-    "test:unit": "node --test plugins/model-router/tests/policy.unit.mjs infra/managed-settings/managed-settings.test.mjs",
+    "test:unit": "node --test plugins/model-router/tests/policy.unit.mjs plugins/model-router/tests/session-start.unit.mjs infra/managed-settings/managed-settings.test.mjs",
     "test:mod": "claude plugin test plugins/model-router",
     "validate": "claude plugin validate --strict . && claude plugin validate --strict plugins/model-router",
     "config:build": "node infra/managed-settings/render.mjs",
