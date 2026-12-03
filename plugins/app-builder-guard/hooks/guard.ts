@@ -41,6 +41,48 @@ export interface GuardBundle {
   authAndData: string;
   secretRules: SecretRulesConfig;
   deployContract: DeployContractConfig;
+  /** The custom config dir SessionStart already merged into this bundle, if any. */
+  customConfigDir?: string;
+}
+
+/**
+ * Merge a config layer's rules over a lower layer's, by `id`: a rule with a known id replaces that
+ * rule, a new id is added, and every other lower-layer rule stays. A missing or empty list keeps
+ * the lower layer. Same semantics as `mergeRuleArrays` in hooks/scripts/session-start.mjs.
+ */
+export function mergeRuleArrays(baseArr: RegexRule[] | undefined, overrideArr: unknown): RegexRule[] {
+  if (!Array.isArray(overrideArr) || overrideArr.length === 0) {
+    return Array.isArray(baseArr) ? baseArr : [];
+  }
+  const byId = new Map<string, RegexRule>();
+  for (const r of baseArr ?? []) {
+    if (r && typeof r.id === 'string') byId.set(r.id, r);
+  }
+  for (const r of overrideArr as RegexRule[]) {
+    if (r && typeof r.id === 'string') byId.set(r.id, r);
+  }
+  return [...byId.values()];
+}
+
+export function mergeSecretRules(base: SecretRulesConfig, override: unknown): SecretRulesConfig {
+  if (!override || typeof override !== 'object') return base;
+  const o = override as Partial<Record<keyof SecretRulesConfig, unknown>>;
+  return {
+    secretPatterns: mergeRuleArrays(base.secretPatterns, o.secretPatterns),
+    fakeAuthPatterns: mergeRuleArrays(base.fakeAuthPatterns, o.fakeAuthPatterns),
+    blockedWriteFiles: mergeRuleArrays(base.blockedWriteFiles, o.blockedWriteFiles),
+    blockedBashPatterns: mergeRuleArrays(base.blockedBashPatterns, o.blockedBashPatterns),
+  };
+}
+
+export function sameConfigDir(a: string | undefined, b: string | undefined): boolean {
+  const norm = (p: string | undefined) =>
+    String(p || '')
+      .trim()
+      .replace(/\\/g, '/')
+      .replace(/\/+$/, '')
+      .toLowerCase();
+  return norm(a) !== '' && norm(a) === norm(b);
 }
 
 export interface GuardViolation {

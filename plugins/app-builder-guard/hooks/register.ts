@@ -12,8 +12,10 @@ import {
   isVerifyBashCommand,
   looksLikeAppBuildPrompt,
   looksLikePlanApproval,
+  mergeSecretRules,
   normalizePath,
   resolveGuardMode,
+  sameConfigDir,
   sanitizeTag,
   scanPromptForSecrets,
   // @ts-expect-error Node 26 native TypeScript requires explicit .ts extensions
@@ -102,22 +104,9 @@ async function loadCustomConfigDir($: any, dir: string, base: GuardBundle): Prom
     },
     intakeQuestions: intake.trim() ? intake.trim() : base.intakeQuestions,
     authAndData: auth.trim() ? auth.trim() : base.authAndData,
-    secretRules: secretRules
-      ? {
-          secretPatterns: Array.isArray(secretRules.secretPatterns)
-            ? secretRules.secretPatterns
-            : base.secretRules.secretPatterns,
-          fakeAuthPatterns: Array.isArray(secretRules.fakeAuthPatterns)
-            ? secretRules.fakeAuthPatterns
-            : base.secretRules.fakeAuthPatterns,
-          blockedWriteFiles: Array.isArray(secretRules.blockedWriteFiles)
-            ? secretRules.blockedWriteFiles
-            : base.secretRules.blockedWriteFiles,
-          blockedBashPatterns: Array.isArray(secretRules.blockedBashPatterns)
-            ? secretRules.blockedBashPatterns
-            : base.secretRules.blockedBashPatterns,
-        }
-      : base.secretRules,
+    // Merge by rule id, as SessionStart does: a company folder adds to the defaults, it does not
+    // replace them (a company-only list used to drop every default secret rule and `git add .env`).
+    secretRules: mergeSecretRules(base.secretRules, secretRules),
     deployContract: deployContract
       ? { ...base.deployContract, ...deployContract }
       : base.deployContract,
@@ -171,7 +160,9 @@ async function ensureBundleLoaded(
     typeof options?.configDir === 'string' && options.configDir.trim().length > 0
       ? options.configDir.trim()
       : '';
-  if (configuredDir) {
+  // SessionStart already merged this dir in its place among the layers (below repo-local
+  // .app-builder-guard/); merging it again here would let it override the repo layer.
+  if (configuredDir && !sameConfigDir(bundle.customConfigDir, configuredDir)) {
     bundle = await loadCustomConfigDir($, configuredDir, bundle);
   }
 

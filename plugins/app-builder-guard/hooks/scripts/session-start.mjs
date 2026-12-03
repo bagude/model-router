@@ -217,6 +217,8 @@ export async function runSessionStart({
     hasBrief: ws.hasBrief,
     hasGit: ws.hasGit,
     ...merged,
+    // Lets the mod skip re-merging a configDir this bundle already holds.
+    customConfigDir: customConfigDir && fs.existsSync(customConfigDir) ? customConfigDir : '',
   };
 
   if (pluginDataDir) {

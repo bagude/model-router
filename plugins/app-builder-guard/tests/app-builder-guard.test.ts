@@ -263,6 +263,45 @@ describe('app-builder-guard plugin integration scenarios', () => {
   );
 
   test(
+    'Scenario 4b: a configDir that lists only its own rules adds them to the defaults, it does not replace them',
+    { options: { mode: 'enforce', specFirst: false, configDir: '/company/guard' } },
+    async ($: any, on: any) => {
+      const customFiles: Record<string, string> = {
+        '/company/guard/secret-rules.json': JSON.stringify({
+          secretPatterns: [
+            {
+              id: 'acme_corp_secret',
+              pattern: '\\bACME_SECRET_[A-Z0-9]{8,}\\b',
+              reason: 'Acme internal corp secret detected.',
+            },
+          ],
+          fakeAuthPatterns: [],
+          blockedWriteFiles: [],
+          blockedBashPatterns: [],
+        }),
+      };
+      setupStubs(on, customFiles);
+
+      await $.session.start({ cwd: '/workspace' });
+      // Company rule applies
+      await callToolExpectDeny($, {
+        tool: 'Write',
+        file_path: 'src/config.ts',
+        content: 'const k = "ACME_SECRET_99887766AA";',
+      });
+      // Default rules still apply
+      await callToolExpectDeny($, {
+        tool: 'Write',
+        file_path: 'src/leak.ts',
+        content: `const t = "${SYNTHETIC_GH_TOKEN}";`,
+      });
+      await callToolExpectDeny($, { tool: 'Write', file_path: '.env', content: 'A=1' });
+      await callToolExpectDeny($, { tool: 'Bash', command: 'git add .env' });
+      await callToolExpectDeny($, { tool: 'PowerShell', command: 'git add .env' });
+    }
+  );
+
+  test(
     'Scenario 5: zero-PII telemetry never leaks raw prompt text or detected secret literals',
     { options: { mode: 'enforce', specFirst: false, telemetry: 'otel' } },
     async ($: any, on: any) => {

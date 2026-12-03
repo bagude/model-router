@@ -15,7 +15,9 @@ import {
   isVerifyBashCommand,
   looksLikeAppBuildPrompt,
   looksLikePlanApproval,
+  mergeSecretRules,
   resolveGuardMode,
+  sameConfigDir,
   scanPromptForSecrets,
 } from '../hooks/guard.ts';
 import {
@@ -170,6 +172,74 @@ describe('app-builder-guard Phase 2 (Secret, PII & Fake-Auth Shield)', () => {
     );
     assert.equal(gitAddEnv.matched, true);
     assert.equal(gitAddEnv.ruleId, 'git_add_env');
+
+    // Same command rules through the Windows PowerShell tool
+    const psGitAddEnv = checkSecretShieldTool(
+      { tool: 'PowerShell', command: 'git add -f .env' },
+      DEFAULT_GUARD_BUNDLE.secretRules
+    );
+    assert.equal(psGitAddEnv.matched, true);
+    assert.equal(psGitAddEnv.ruleId, 'git_add_env');
+
+    const psSecret = checkSecretShieldTool(
+      { tool: 'PowerShell', command: `$env:GH_TOKEN = "${FAKE_GH}"` },
+      DEFAULT_GUARD_BUNDLE.secretRules
+    );
+    assert.equal(psSecret.matched, true);
+    assert.equal(psSecret.ruleId, 'bash_github_token');
+    assert.match(psSecret.reason, /PowerShell command/);
+  });
+});
+
+describe('app-builder-guard config merge (mod configDir path)', () => {
+  test('mergeSecretRules adds a company layer to the defaults by id instead of replacing them', () => {
+    const base = DEFAULT_GUARD_BUNDLE.secretRules;
+    const merged = mergeSecretRules(base, {
+      secretPatterns: [
+        { id: 'acme_secret', pattern: 'ACME_[0-9]{8}', reason: 'acme' },
+        { id: 'github_token', pattern: 'ghx_[0-9]{4}', reason: 'overridden' },
+      ],
+      fakeAuthPatterns: [],
+      blockedWriteFiles: [],
+      blockedBashPatterns: [],
+    });
+    const ids = merged.secretPatterns.map((r) => r.id);
+    assert.ok(ids.includes('acme_secret'));
+    for (const r of base.secretPatterns) assert.ok(ids.includes(r.id), r.id);
+    assert.equal(merged.secretPatterns.find((r) => r.id === 'github_token').reason, 'overridden');
+    assert.deepEqual(merged.fakeAuthPatterns, base.fakeAuthPatterns);
+    assert.deepEqual(merged.blockedWriteFiles, base.blockedWriteFiles);
+    assert.deepEqual(merged.blockedBashPatterns, base.blockedBashPatterns);
+    assert.equal(mergeSecretRules(base, null), base);
+
+    const gitAddEnv = checkSecretShieldTool({ tool: 'Bash', command: 'git add .env' }, merged);
+    assert.equal(gitAddEnv.ruleId, 'git_add_env');
+  });
+
+  test('sameConfigDir ignores slash direction, trailing slash and case; empty never matches', () => {
+    assert.equal(sameConfigDir('C:\\co\\guard\\', 'c:/co/guard'), true);
+    assert.equal(sameConfigDir('/co/guard', '/co/other'), false);
+    assert.equal(sameConfigDir('', ''), false);
+    assert.equal(sameConfigDir(undefined, '/co/guard'), false);
+  });
+
+  test('runSessionStart records the custom config dir it merged, and only one that exists', async () => {
+    const root = await makeTempDir('abg-cfgdir-');
+    try {
+      const custom = path.join(root, 'company');
+      await fs.mkdir(custom, { recursive: true });
+      const repo = path.join(root, 'repo');
+      await fs.mkdir(repo, { recursive: true });
+      const home = path.join(root, 'home');
+      const hit = await runSessionStart({ cwd: repo, homeDir: home, pluginDataDir: '', customConfigDir: custom });
+      assert.equal(hit.bundle.customConfigDir, custom);
+      const miss = await runSessionStart({
+        cwd: repo, homeDir: home, pluginDataDir: '', customConfigDir: path.join(root, 'missing'),
+      });
+      assert.equal(miss.bundle.customConfigDir, '');
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
   });
 });
 
