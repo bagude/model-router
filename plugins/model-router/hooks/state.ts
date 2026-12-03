@@ -1,4 +1,4 @@
-import type { Tier } from './rubric.ts';
+import type { EffortLevel, Tier } from './rubric.ts';
 
 const TIER_ORDER: Readonly<Record<Tier, number>> = {
   mechanical: 0,
@@ -16,12 +16,19 @@ export type RouteSource =
 
 export interface RouteState {
   tier: Tier | null;
+  effort: EffortLevel | null;
   source: RouteSource;
   lockedByUser: boolean;
   lastInputTokens: number;
+  totalContextTokens: number;
   hasThinkingHistory: boolean;
   turnCount: number;
+  haikuTurnCount: number;
   haikuStruggleCount: number;
+  lastAssistantTail: string;
+  nudgedStartupBloat: boolean;
+  nudgedContextRunaway: boolean;
+  nudgedHaikuCeiling: boolean;
   sessionHash: string;
 }
 
@@ -49,24 +56,38 @@ export function hashSessionId(sessionId?: string): string {
 export function createInitialState(sessionId?: string): RouteState {
   return {
     tier: null,
+    effort: null,
     source: 'router',
     lockedByUser: false,
     lastInputTokens: 0,
+    totalContextTokens: 0,
     hasThinkingHistory: false,
     turnCount: 0,
+    haikuTurnCount: 0,
     haikuStruggleCount: 0,
+    lastAssistantTail: '',
+    nudgedStartupBloat: false,
+    nudgedContextRunaway: false,
+    nudgedHaikuCeiling: false,
     sessionHash: hashSessionId(sessionId),
   };
 }
 
 export function resetRouteState(state: RouteState, sessionId?: string): void {
   state.tier = null;
+  state.effort = null;
   state.source = 'router';
   state.lockedByUser = false;
   state.lastInputTokens = 0;
+  state.totalContextTokens = 0;
   state.hasThinkingHistory = false;
   state.turnCount = 0;
+  state.haikuTurnCount = 0;
   state.haikuStruggleCount = 0;
+  state.lastAssistantTail = '';
+  state.nudgedStartupBloat = false;
+  state.nudgedContextRunaway = false;
+  state.nudgedHaikuCeiling = false;
   state.sessionHash = hashSessionId(sessionId);
 }
 

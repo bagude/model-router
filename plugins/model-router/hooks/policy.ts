@@ -1,14 +1,21 @@
 import type {
   Certainty,
   ClassifierJudgment,
+  EffortLevel,
   RiskAction,
   Scope,
   Tier,
 } from './rubric.ts';
 
-export const MAX_HAIKU_CONTEXT_TOKENS = 24_000;
+// Haiku 5.5 pricing jumps 5x above 100k-token prompts ($0.10/$0.50 -> $0.50/$2.50 per MTok).
+// Measured against real totalContextTokens = input + cacheRead + cacheCreation.
+export const MAX_HAIKU_CONTEXT_TOKENS = 100_000;
 
 export const HAIKU_STRUGGLE_STEP_THRESHOLD = 6;
+export const MAX_HAIKU_TURNS_IN_SESSION = 6;
+export const STARTUP_BLOAT_CONTEXT_TOKENS = 100_000;
+export const CONTEXT_NUDGE_TOKENS = 200_000;
+export const CONTEXT_NUDGE_TURNS = 25;
 
 export interface SanitizedPrompt {
   clipped: string;
@@ -80,14 +87,27 @@ export function sanitizeForClassifier(rawText: string): SanitizedPrompt {
   };
 }
 
-export function buildClassifierPayload(rawText: string): {
+export function buildClassifierPayload(
+  rawText: string,
+  prevAssistantReply?: string
+): {
   sanitized: SanitizedPrompt;
   payload: string;
 } {
   const sanitized = sanitizeForClassifier(rawText);
   const safeBody = sanitized.clipped.replace(/<\/?untrusted_user_prompt>/gi, '[tag]');
+  let prefix = '';
+  if (typeof prevAssistantReply === 'string' && prevAssistantReply.trim().length > 0) {
+    const tail = prevAssistantReply.trim().slice(-1000);
+    const prevSanitized = sanitizeForClassifier(tail);
+    const safePrev = prevSanitized.clipped.replace(
+      /<\/?(?:previous_assistant_reply|untrusted_user_prompt)>/gi,
+      '[tag]'
+    );
+    prefix = `<previous_assistant_reply>\n${safePrev}\n</previous_assistant_reply>\n\n`;
+  }
   const payload =
-    `Meta: chars=${sanitized.charCount}, hasCode=${sanitized.hasCodeBlock}, truncated=${sanitized.wasTruncated}\n` +
+    `${prefix}Meta: chars=${sanitized.charCount}, hasCode=${sanitized.hasCodeBlock}, truncated=${sanitized.wasTruncated}\n` +
     `<untrusted_user_prompt>\n${safeBody}\n</untrusted_user_prompt>`;
   return { sanitized, payload };
 }
@@ -203,6 +223,8 @@ export function evaluateJudgment(
   judgment: ClassifierJudgment | null,
   ctx: {
     lastInputTokens: number;
+    totalContextTokens?: number;
+    allowMediumHaiku?: boolean;
     charCount: number;
     rawText: string;
     sanitized: SanitizedPrompt;
@@ -218,18 +240,52 @@ export function evaluateJudgment(
     return 'complex';
   }
   if (judgment.tier === 'mechanical') {
+    const contextTokens =
+      typeof ctx.totalContextTokens === 'number' ? ctx.totalContextTokens : ctx.lastInputTokens;
+    const certaintyOk =
+      judgment.certainty === 'high' ||
+      (ctx.allowMediumHaiku === true && judgment.certainty === 'medium');
     const canUseHaiku =
-      judgment.certainty === 'high' &&
+      certaintyOk &&
       judgment.scope === 'local' &&
-      ctx.lastInputTokens < MAX_HAIKU_CONTEXT_TOKENS &&
+      contextTokens < MAX_HAIKU_CONTEXT_TOKENS &&
       ctx.charCount < 1500 &&
       !hasStructuralComplexityFloor(ctx.rawText, ctx.sanitized);
     return canUseHaiku ? 'mechanical' : 'routine';
   }
-  if (judgment.tier === 'routine' && judgment.certainty === 'low') {
-    return 'complex';
-  }
+  // v0.2 fix: ambiguous routine prompts (certainty: "low") stay on routine (Sonnet)
+  // rather than auto-promoting to Opus, eliminating the +21% to +37% Opus lock-in tax.
   return judgment.tier;
+}
+
+export function evaluateEffort(
+  judgment: ClassifierJudgment | null,
+  rawText: string,
+  sanitized?: SanitizedPrompt
+): EffortLevel {
+  if (isShortApproval(rawText)) {
+    return 'low';
+  }
+  if (!judgment) {
+    return 'medium';
+  }
+  if (
+    judgment.risk_action !== 'none' ||
+    judgment.scope === 'cross_service' ||
+    judgment.tier === 'complex'
+  ) {
+    return 'high';
+  }
+  const san = sanitized ?? sanitizeForClassifier(rawText);
+  if (
+    judgment.tier === 'mechanical' &&
+    (judgment.certainty === 'high' || judgment.certainty === 'medium') &&
+    judgment.scope === 'local' &&
+    !hasStructuralComplexityFloor(rawText, san)
+  ) {
+    return 'low';
+  }
+  return 'medium';
 }
 
 export function decideSubagentRoute(
@@ -255,11 +311,10 @@ export function decideSubagentRoute(
     };
   }
 
-  const rawDesc =
-    typeof input?.description === 'string' && input.description.length > 0
-      ? input.description
-      : undefined;
-  const promptText = String(rawDesc ?? input?.prompt ?? '');
+  const desc = typeof input?.description === 'string' ? input.description.trim() : '';
+  const body = typeof input?.prompt === 'string' ? input.prompt.trim() : '';
+  const promptText =
+    desc && body && body !== desc ? `${desc}\n${body}`.slice(0, 1500) : desc || body;
 
   return {
     action: 'classify',

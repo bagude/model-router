@@ -63,7 +63,7 @@ function setupCommonStubs(on: any, opts?: { skipToolCall?: boolean }) {
   const raw: Array<ReturnType<typeof asPluginRecord>> = [];
 
   on('ui.log', (_$: any, msg: any) => {
-    uiLogs.push(String(msg));
+    uiLogs.push(typeof msg === 'string' ? msg : JSON.stringify(msg));
     return { value: undefined };
   });
   on('telemetry.log', (_$: any, payload: any) => {
@@ -85,7 +85,10 @@ function setupCommonStubs(on: any, opts?: { skipToolCall?: boolean }) {
 }
 
 describe('model-router plugin integration scenarios', () => {
-  test('Scenario 1: single-file rename routes to haiku with thinking disabled', async ($: any, on: any) => {
+  test(
+    'Scenario 1: single-file rename routes to haiku with low effort in aggressive mode',
+    { options: { strategy: 'aggressive' } },
+    async ($: any, on: any) => {
     const { metrics } = setupCommonStubs(on);
     const stepEvents: any[] = [];
     let classifierCalls = 0;
@@ -126,13 +129,16 @@ describe('model-router plugin integration scenarios', () => {
     expect(classifierCalls).toBe(1);
     expect(stepEvents.length).toBe(1);
     expect(stepEvents[0].model).toBe('haiku');
-    expect(stepEvents[0].thinking).toBe(false);
+    expect(stepEvents[0].effort).toBe('low');
     expect(
       metrics.some((m) => m.event === 'model_router_route_decision' && m.attributes.tier === 'mechanical')
     ).toBe(true);
   });
 
-  test('Scenario 2: warm-up lookup on haiku escalates cleanly to opus on deadlock redesign', async ($: any, on: any) => {
+  test(
+    'Scenario 2: warm-up lookup on haiku escalates cleanly to opus on deadlock redesign',
+    { options: { strategy: 'aggressive' } },
+    async ($: any, on: any) => {
     const { metrics } = setupCommonStubs(on);
     const stepEvents: any[] = [];
     let classifierCalls = 0;
@@ -178,7 +184,7 @@ describe('model-router plugin integration scenarios', () => {
     await $.command.run({ command: 'clear', args: '' });
     metrics.length = 0;
 
-    // Turn 1: Quick lookup on Haiku with thinking disabled (no thinking chunks yielded)
+    // Turn 1: Quick lookup on Haiku with low effort (no thinking chunks yielded)
     await $.prompt.submit({ text: 'Where is retryBackoffMs defined?' });
     await consumeTurnStep($, { model: 'sonnet', messages: [] });
     await $.turn.complete({
@@ -189,7 +195,7 @@ describe('model-router plugin integration scenarios', () => {
     });
 
     expect(stepEvents[0].model).toBe('haiku');
-    expect(stepEvents[0].thinking).toBe(false);
+    expect(stepEvents[0].effort).toBe('low');
 
     // Turn 2: Complex deadlock redesign escalates cleanly to Opus
     await $.prompt.submit({
@@ -199,6 +205,7 @@ describe('model-router plugin integration scenarios', () => {
 
     expect(classifierCalls).toBe(2);
     expect(stepEvents[1].model).toBe('opus');
+    expect(stepEvents[1].effort).toBe('high');
     expect(
       metrics.some(
         (m) =>
@@ -209,7 +216,10 @@ describe('model-router plugin integration scenarios', () => {
     ).toBe(true);
   });
 
-  test('Scenario 3: short approval after Opus makes 0 extra classifier calls and stays on opus', async ($: any, on: any) => {
+  test(
+    'Scenario 3: short approval after Opus makes 0 extra classifier calls, stays on opus, drops effort to low',
+    { options: { strategy: 'aggressive' } },
+    async ($: any, on: any) => {
     const { metrics } = setupCommonStubs(on);
     const stepEvents: any[] = [];
     let classifierCalls = 0;
@@ -249,13 +259,15 @@ describe('model-router plugin integration scenarios', () => {
 
     expect(classifierCalls).toBe(1);
     expect(stepEvents[0].model).toBe('opus');
+    expect(stepEvents[0].effort).toBe('high');
 
-    // Follow-up short approval must not invoke classifier and must stay on opus
+    // Follow-up short approval must not invoke classifier, stays on opus, and lowers effort
     await $.prompt.submit({ text: 'Yes, do it' });
     await consumeTurnStep($, { model: 'sonnet', messages: [] });
 
     expect(classifierCalls).toBe(1);
     expect(stepEvents[1].model).toBe('opus');
+    expect(stepEvents[1].effort).toBe('low');
   });
 
   test('Scenario 4: manual /model override and config.set lock user choice and emit manual_override', async ($: any, on: any) => {
@@ -298,7 +310,7 @@ describe('model-router plugin integration scenarios', () => {
 
     expect(classifierCalls).toBe(0);
     expect(stepEvents[0].model).toBe('opus');
-    expect(stepEvents[0].thinking).toBe(undefined);
+    expect(stepEvents[0].effort).toBe(undefined);
     expect(
       metrics.some(
         (m) => m.event === 'model_router_manual_override' && m.attributes.override_type === 'command_model'
@@ -377,7 +389,10 @@ describe('model-router plugin integration scenarios', () => {
     expect(stepEvents[1].model).toBe('opus');
   });
 
-  test('Scenario 6: thinking-signature safety gate blocks mid-session cross-model switch', async ($: any, on: any) => {
+  test(
+    'Scenario 6: thinking-signature safety gate blocks mid-session cross-model switch and raises effort to high',
+    { options: { strategy: 'aggressive' } },
+    async ($: any, on: any) => {
     const { metrics } = setupCommonStubs(on);
     const stepEvents: any[] = [];
     let classifierCalls = 0;
@@ -443,6 +458,7 @@ describe('model-router plugin integration scenarios', () => {
     await consumeTurnStep($, { model: 'sonnet', messages: [] });
 
     expect(stepEvents[1].model).toBe('sonnet');
+    expect(stepEvents[1].effort).toBe('high');
     expect(metrics.some((m) => m.event === 'model_router_escalation_blocked_thinking')).toBe(true);
   });
 
@@ -499,7 +515,10 @@ describe('model-router plugin integration scenarios', () => {
     expect(toolEvents[2].input.model).toBe('sonnet');
   });
 
-  test('Scenario 8: fail-open fallback routes to sonnet on invalid JSON or unanswered completion', async ($: any, on: any) => {
+  test(
+    'Scenario 8: fail-open fallback routes to sonnet on invalid JSON or unanswered completion',
+    { options: { strategy: 'aggressive' } },
+    async ($: any, on: any) => {
     const { metrics } = setupCommonStubs(on);
     const stepEvents: any[] = [];
     let mode: 'invalid_json' | 'unanswered' = 'invalid_json';
@@ -607,7 +626,10 @@ describe('model-router plugin integration scenarios', () => {
     expect(serialized.includes(secretSubagentCanary)).toBe(false);
   });
 
-  test('Scenario 10: /clear resets router state so next task classifies fresh', async ($: any, on: any) => {
+  test(
+    'Scenario 10: /clear resets router state so next task classifies fresh',
+    { options: { strategy: 'aggressive' } },
+    async ($: any, on: any) => {
     const { metrics } = setupCommonStubs(on);
     const stepEvents: any[] = [];
     let callIdx = 0;
@@ -666,14 +688,17 @@ describe('model-router plugin integration scenarios', () => {
       metrics.some((m) => m.event === 'model_router_session_reset' && m.attributes.reason === 'clear')
     ).toBe(true);
 
-    // Task 2: Mechanical -> freshly classified to Haiku with thinking disabled
+    // Task 2: Mechanical -> freshly classified to Haiku with low effort
     await $.prompt.submit({ text: 'Fix spelling typo in README.md' });
     await consumeTurnStep($, { model: 'sonnet', messages: [] });
     expect(stepEvents[1].model).toBe('haiku');
-    expect(stepEvents[1].thinking).toBe(false);
+    expect(stepEvents[1].effort).toBe('low');
   });
 
-  test('Scenario 11: every telemetry call is a collector record the engine accepts', async ($: any, on: any) => {
+  test(
+    'Scenario 11: every telemetry call is a collector record the engine accepts',
+    { options: { strategy: 'aggressive' } },
+    async ($: any, on: any) => {
     // Bounds from TelemetryRecordArgs in the engine's claude-code types: `to` is
     // 'collector' (left out, a record reads as an Anthropic first-party row), the
     // event and every attribute key are lowercase snake_case of at most 64 chars,
@@ -803,7 +828,7 @@ describe('model-router plugin integration scenarios', () => {
       expect(JSON.parse(lines[0] ?? '{}').seed).toBe(1);
       const records = lines.slice(1).map((l) => JSON.parse(l));
       const types = records.map((r) => r.eventType);
-      expect(types).toEqual(['session_reset', 'route_decision', 'turn_complete']);
+      expect(types).toEqual(['session_reset', 'effort_decision', 'turn_complete']);
       for (const r of records) {
         for (const k of collectKeysDeep(r)) {
           expect(FORBIDDEN_KEYS.has(k)).toBe(false);
@@ -890,7 +915,7 @@ describe('model-router plugin integration scenarios', () => {
 
   test(
     'Scenario 16: shadow mode logs the model the turn ran on, not the router pick',
-    { options: { mode: 'shadow' } },
+    { options: { mode: 'shadow', strategy: 'aggressive' } },
     async ($: any, on: any) => {
       const { metrics } = setupCommonStubs(on);
       const stepEvents: any[] = [];
@@ -913,8 +938,8 @@ describe('model-router plugin integration scenarios', () => {
   );
 
   test(
-    'Scenario 17: live mode logs the routed model and counts a long Haiku turn as a struggle',
-    { options: { mode: 'live' } },
+    'Scenario 17: live aggressive mode logs the routed model and counts a long Haiku turn as a struggle',
+    { options: { mode: 'live', strategy: 'aggressive' } },
     async ($: any, on: any) => {
       const { metrics } = setupCommonStubs(on);
       const stepEvents: any[] = [];
@@ -926,10 +951,343 @@ describe('model-router plugin integration scenarios', () => {
       await $.turn.complete({ answer: 'ok', usage: { inputTokens: 900 }, stepCount: 9 });
 
       expect(stepEvents[0].model).toBe('haiku');
+      expect(stepEvents[0].effort).toBe('low');
       const complete = metrics.find((m) => m.event === 'model_router_turn_complete');
       expect(complete?.attributes.model_used).toBe('haiku');
       const struggle = metrics.find((m) => m.event === 'model_router_haiku_struggle');
       expect(struggle?.attributes.model_used).toBe('haiku');
+    }
+  );
+
+  test(
+    'Scenario 18: default balanced strategy modulates effort without switching main model and forwards previous reply',
+    async ($: any, on: any) => {
+      const { metrics } = setupCommonStubs(on);
+      const stepEvents: any[] = [];
+      const classifierPrompts: string[] = [];
+      let callIdx = 0;
+
+      on('model.complete', (_$: any, req: any) => {
+        callIdx += 1;
+        classifierPrompts.push(JSON.stringify(req));
+        if (callIdx === 1) {
+          return {
+            value: {
+              isAnswered: true,
+              text: JSON.stringify({
+                tier: 'mechanical',
+                certainty: 'high',
+                scope: 'local',
+                risk_action: 'none',
+              }),
+            },
+          };
+        }
+        return {
+          value: {
+            isAnswered: true,
+            text: JSON.stringify({
+              tier: 'complex',
+              certainty: 'high',
+              scope: 'cross_service',
+              risk_action: 'none',
+            }),
+          },
+        };
+      });
+
+      on('turn.step', async function* (_$: any, e: any) {
+        stepEvents.push(e);
+        yield { kind: 'text', index: 0, text: 'Done.' };
+        return { answer: 'Done.', toolUses: [], usage: { inputTokens: 2000, outputTokens: 80 } };
+      });
+
+      await $.command.run({ command: 'clear', args: '' });
+      metrics.length = 0;
+
+      // Turn 1: mechanical -> holds sonnet, patches effort='low'
+      await $.prompt.submit({ text: 'Sort imports in src/index.ts' });
+      await consumeTurnStep($, { model: 'claude-sonnet-5-5', effort: 'medium', messages: [] });
+      await $.turn.complete({
+        answer: 'Sorted imports in src/index.ts. Ready to redesign the checkout queue next?',
+        model: 'claude-sonnet-5-5',
+        usage: { inputTokens: 2000, cacheReadTokens: 18_000 },
+        stepCount: 1,
+      });
+
+      expect(stepEvents[0].model).toBe('claude-sonnet-5-5');
+      expect(stepEvents[0].effort).toBe('low');
+
+      // Turn 2: short approval -> 0 classifier calls, holds sonnet, effort='low'
+      await $.prompt.submit({ text: 'Yes, do it' });
+      await consumeTurnStep($, { model: 'claude-sonnet-5-5', effort: 'medium', messages: [] });
+      expect(callIdx).toBe(1);
+      expect(stepEvents[1].model).toBe('claude-sonnet-5-5');
+      expect(stepEvents[1].effort).toBe('low');
+
+      // Turn 3: complex architectural task -> holds sonnet (zero cache rebuild), raises effort='high',
+      // and includes <previous_assistant_reply> in classifier payload.
+      await $.prompt.submit({
+        text: 'Redesign the distributed checkout queue across services to eliminate deadlocks.',
+      });
+      await consumeTurnStep($, { model: 'claude-sonnet-5-5', effort: 'medium', messages: [] });
+
+      expect(callIdx).toBe(2);
+      expect(stepEvents[2].model).toBe('claude-sonnet-5-5');
+      expect(stepEvents[2].effort).toBe('high');
+      expect((classifierPrompts[1] ?? '').includes('<previous_assistant_reply>')).toBe(true);
+      expect((classifierPrompts[1] ?? '').includes('Sorted imports in src/index.ts')).toBe(true);
+      expect(
+        metrics.some(
+          (m) => m.event === 'model_router_effort_decision' && m.attributes.effort === 'high'
+        )
+      ).toBe(true);
+    }
+  );
+
+  test(
+    'Scenario 19: balanced escalates Turn-1 mutating risk_action to opus but avoids mid-session cache rebuild',
+    async ($: any, on: any) => {
+      const { metrics } = setupCommonStubs(on);
+      const stepEvents: any[] = [];
+
+      on('model.complete', () => ({
+        value: {
+          isAnswered: true,
+          text: JSON.stringify({
+            tier: 'complex',
+            certainty: 'high',
+            scope: 'cross_service',
+            risk_action: 'iam_auth_change',
+          }),
+        },
+      }));
+
+      on('turn.step', async function* (_$: any, e: any) {
+        stepEvents.push(e);
+        yield { kind: 'text', index: 0, text: 'ok' };
+        return { answer: 'ok', toolUses: [], usage: { inputTokens: 3000, outputTokens: 120 } };
+      });
+
+      // Fresh Turn-1 mutating risk_action -> escalates to opus with effort='high'
+      await $.command.run({ command: 'clear', args: '' });
+      metrics.length = 0;
+
+      await $.prompt.submit({ text: 'Update Terraform IAM policy for the production deploy role' });
+      await consumeTurnStep($, { model: 'claude-sonnet-5-5', effort: 'medium', messages: [] });
+
+      expect(stepEvents[0].model).toBe('opus');
+      expect(stepEvents[0].effort).toBe('high');
+      expect(
+        metrics.some(
+          (m) =>
+            m.event === 'model_router_route_decision' &&
+            m.attributes.reason === 'risk_action_opus'
+        )
+      ).toBe(true);
+
+      // Fresh session where Turn 1 already completed -> Turn-2 risk_action keeps baseline model and raises effort='high'
+      await $.command.run({ command: 'clear', args: '' });
+      await $.turn.complete({
+        answer: 'Reviewed current config.',
+        model: 'claude-sonnet-5-5',
+        usage: { inputTokens: 1000, cacheReadTokens: 80_000 },
+        stepCount: 1,
+      });
+
+      await $.prompt.submit({ text: 'Now update Terraform IAM policy for production deploy role' });
+      await consumeTurnStep($, { model: 'claude-sonnet-5-5', effort: 'medium', messages: [] });
+
+      expect(stepEvents[1].model).toBe('claude-sonnet-5-5');
+      expect(stepEvents[1].effort).toBe('high');
+    }
+  );
+
+  test(
+    'Scenario 20: subagents-only strategy skips main-thread classification, honors #opus pin, and routes subagents',
+    { options: { strategy: 'subagents-only' } },
+    async ($: any, on: any) => {
+      setupCommonStubs(on, { skipToolCall: true });
+      const stepEvents: any[] = [];
+      const toolEvents: any[] = [];
+      let classifierCalls = 0;
+
+      on('tool.call', (_$: any, e: any) => {
+        toolEvents.push(e);
+        return { result: 'ok' };
+      });
+
+      on('model.complete', () => {
+        classifierCalls += 1;
+        return {
+          value: {
+            isAnswered: true,
+            text: JSON.stringify({
+              tier: 'mechanical',
+              certainty: 'medium',
+              scope: 'local',
+              risk_action: 'none',
+            }),
+          },
+        };
+      });
+
+      on('turn.step', async function* (_$: any, e: any) {
+        stepEvents.push(e);
+        yield { kind: 'text', index: 0, text: 'ok' };
+        return { answer: 'ok', toolUses: [], usage: { inputTokens: 1500, outputTokens: 80 } };
+      });
+
+      await $.command.run({ command: 'clear', args: '' });
+
+      // Main-thread prompt makes 0 classifier calls and leaves model/effort untouched
+      await $.prompt.submit({ text: 'Add cursor pagination to articles API' });
+      await consumeTurnStep($, { model: 'claude-sonnet-5-5', effort: 'medium', messages: [] });
+      expect(classifierCalls).toBe(0);
+      expect(stepEvents[0].model).toBe('claude-sonnet-5-5');
+      expect(stepEvents[0].effort).toBe('medium');
+
+      // Subagent routing still runs: Explore -> haiku (0 calls), unspecified medium mechanical -> haiku (1 call)
+      await $.tool.call({
+        tool: 'Agent',
+        input: { subagent_type: 'Explore', description: 'Find auth middleware' },
+      });
+      expect(toolEvents[0].input.model).toBe('haiku');
+      expect(classifierCalls).toBe(0);
+
+      await $.tool.call({
+        tool: 'Agent',
+        input: { description: 'Run npm test and report failures' },
+      });
+      expect(classifierCalls).toBe(1);
+      expect(toolEvents[1].input.model).toBe('haiku');
+
+      // Inline #opus pin still works in subagents-only mode
+      await $.prompt.submit({ text: 'Audit cryptographic nonce reuse #opus' });
+      await consumeTurnStep($, { model: 'claude-sonnet-5-5', effort: 'medium', messages: [] });
+      expect(stepEvents[1].model).toBe('opus');
+      expect(stepEvents[1].effort).toBe('high');
+    }
+  );
+
+  test(
+    'Scenario 21: totalContextTokens (input + cacheRead + cacheWrite >= 100k) blocks Haiku even when inputTokens is 4',
+    { options: { strategy: 'aggressive' } },
+    async ($: any, on: any) => {
+      setupCommonStubs(on);
+      const stepEvents: any[] = [];
+
+      on('model.complete', () => ({
+        value: {
+          isAnswered: true,
+          text: JSON.stringify({
+            tier: 'mechanical',
+            certainty: 'high',
+            scope: 'local',
+            risk_action: 'none',
+          }),
+        },
+      }));
+
+      on('turn.step', async function* (_$: any, e: any) {
+        stepEvents.push(e);
+        yield { kind: 'text', index: 0, text: 'ok' };
+        return { answer: 'ok', toolUses: [], usage: { inputTokens: 4, outputTokens: 40 } };
+      });
+
+      await $.command.run({ command: 'clear', args: '' });
+
+      // Turn 1: fresh session -> Haiku
+      await $.prompt.submit({ text: 'Rename foo to bar in src/a.ts' });
+      await consumeTurnStep($, { model: 'sonnet', messages: [] });
+      expect(stepEvents[0].model).toBe('haiku');
+
+      // Turn 1 completes with tiny uncached inputTokens (4) but huge cached context (115k)
+      await $.turn.complete({
+        answer: 'Renamed.',
+        model: 'haiku',
+        usage: { inputTokens: 4, cacheReadTokens: 112_000, cacheWriteTokens: 3_000 },
+        stepCount: 1,
+      });
+
+      // Turn 2: mechanical prompt MUST be blocked from Haiku -> promotes to sonnet
+      await $.prompt.submit({ text: 'Rename baz to qux in src/b.ts' });
+      await consumeTurnStep($, { model: 'sonnet', messages: [] });
+      expect(stepEvents[1].model).toBe('sonnet');
+      expect(stepEvents[1].effort).toBe('medium');
+    }
+  );
+
+  test(
+    'Scenario 22: active context-hygiene nudges emit once per window and reset on /clear',
+    { options: { strategy: 'aggressive' } },
+    async ($: any, on: any) => {
+      const { metrics, uiLogs } = setupCommonStubs(on);
+
+      on('model.complete', () => ({
+        value: {
+          isAnswered: true,
+          text: JSON.stringify({
+            tier: 'mechanical',
+            certainty: 'high',
+            scope: 'local',
+            risk_action: 'none',
+          }),
+        },
+      }));
+
+      on('turn.step', async function* (_$: any, _e: any) {
+        yield { kind: 'text', index: 0, text: 'ok' };
+        return { answer: 'ok', toolUses: [], usage: { inputTokens: 4, outputTokens: 50 } };
+      });
+
+      await $.command.run({ command: 'clear', args: '' });
+      metrics.length = 0;
+      uiLogs.length = 0;
+
+      // Turn 1 on Haiku with 120k startup context -> startup_context_bloat + haiku_ceiling_nudge
+      await $.prompt.submit({ text: 'Fix typo in README.md' });
+      await consumeTurnStep($, { model: 'sonnet', messages: [] });
+      await $.turn.complete({
+        answer: 'Fixed.',
+        model: 'haiku',
+        usage: { inputTokens: 4, cacheReadTokens: 110_000, cacheWriteTokens: 10_000 },
+        stepCount: 1,
+      });
+
+      expect(metrics.filter((m) => m.event === 'model_router_startup_context_bloat').length).toBe(1);
+      expect(metrics.filter((m) => m.event === 'model_router_haiku_ceiling_nudge').length).toBe(1);
+      expect(metrics.filter((m) => m.event === 'model_router_context_hygiene_nudge').length).toBe(0);
+
+      // Turn 2 crosses 200k -> context_hygiene_nudge fires once; startup/haiku do not duplicate
+      await $.turn.complete({
+        answer: 'Done.',
+        model: 'haiku',
+        usage: { inputTokens: 4, cacheReadTokens: 205_000, cacheWriteTokens: 5_000 },
+        stepCount: 1,
+      });
+      expect(metrics.filter((m) => m.event === 'model_router_context_hygiene_nudge').length).toBe(1);
+      expect(metrics.filter((m) => m.event === 'model_router_haiku_ceiling_nudge').length).toBe(1);
+
+      // Turn 3 still >= 200k -> context_hygiene_nudge does NOT spam a second time
+      await $.turn.complete({
+        answer: 'Done again.',
+        model: 'sonnet',
+        usage: { inputTokens: 4, cacheReadTokens: 220_000 },
+        stepCount: 1,
+      });
+      expect(metrics.filter((m) => m.event === 'model_router_context_hygiene_nudge').length).toBe(1);
+
+      // /clear resets all nudge flags
+      await $.command.run({ command: 'clear', args: '' });
+      await $.turn.complete({
+        answer: 'Fresh bloated turn.',
+        model: 'sonnet',
+        usage: { inputTokens: 4, cacheWriteTokens: 130_000 },
+        stepCount: 1,
+      });
+      expect(metrics.filter((m) => m.event === 'model_router_startup_context_bloat').length).toBe(2);
+      expect(uiLogs.some((l) => l.includes('Startup context is ~130k'))).toBe(true);
     }
   );
 });
