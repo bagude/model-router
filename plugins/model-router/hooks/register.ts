@@ -417,9 +417,10 @@ export function register(on: any, options?: RegisterOptions): void {
       try {
         const response = await $.model.complete({
           model: 'haiku',
+          effort: 'low',
           prompt: [{ text: RUBRIC_PROMPT }, { text: payload }],
           maxTokens: 90,
-          timeoutMs: 3500,
+          timeoutMs: 6000,
         });
         judgment = parseClassifierJson(extractCompletionText(response));
         if (!judgment) {
@@ -514,9 +515,10 @@ export function register(on: any, options?: RegisterOptions): void {
     try {
       const response = await $.model.complete({
         model: 'haiku',
+        effort: 'low',
         prompt: [{ text: RUBRIC_PROMPT }, { text: payload }],
         maxTokens: 90,
-        timeoutMs: 3500,
+        timeoutMs: 6000,
       });
       judgment = parseClassifierJson(extractCompletionText(response));
       if (!judgment) {
@@ -911,9 +913,10 @@ export function register(on: any, options?: RegisterOptions): void {
     try {
       const response = await $.model.complete({
         model: 'haiku',
+        effort: 'low',
         prompt: [{ text: RUBRIC_PROMPT }, { text: subPayload }],
         maxTokens: 90,
-        timeoutMs: 2000,
+        timeoutMs: 4000,
       });
       subJudgment = parseClassifierJson(extractCompletionText(response));
     } catch {

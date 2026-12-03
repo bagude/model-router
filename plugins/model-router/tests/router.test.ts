@@ -1037,6 +1037,7 @@ describe('model-router plugin integration scenarios', () => {
       expect(stepEvents[2].effort).toBe('high');
       expect((classifierPrompts[1] ?? '').includes('<previous_assistant_reply>')).toBe(true);
       expect((classifierPrompts[1] ?? '').includes('Sorted imports in src/index.ts')).toBe(true);
+      expect((classifierPrompts[0] ?? '').includes('"effort":"low"')).toBe(true);
       expect(
         metrics.some(
           (m) => m.event === 'model_router_effort_decision' && m.attributes.effort === 'high'
