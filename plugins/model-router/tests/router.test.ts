@@ -1291,4 +1291,78 @@ describe('model-router plugin integration scenarios', () => {
       expect(uiLogs.some((l) => l.includes('Startup context is ~130k'))).toBe(true);
     }
   );
+
+  test(
+    'Scenario 23: flat Claude Code 2.1.333 tool.call Agent events route Explore to haiku and classify workers',
+    { options: { strategy: 'subagents-only' } },
+    async ($: any, on: any) => {
+      const { metrics } = setupCommonStubs(on, { skipToolCall: true });
+      const toolEvents: any[] = [];
+      let classifierCalls = 0;
+
+      on('tool.call', (_$: any, e: any) => {
+        toolEvents.push(e);
+        return { result: 'ok' };
+      });
+
+      on('model.complete', () => {
+        classifierCalls += 1;
+        return {
+          value: {
+            isAnswered: true,
+            text: JSON.stringify({
+              tier: 'routine',
+              certainty: 'high',
+              scope: 'multi_file',
+              risk_action: 'none',
+            }),
+          },
+        };
+      });
+
+      await $.command.run({ command: 'clear', args: '' });
+      metrics.length = 0;
+
+      // 1. Flat Explore event -> haiku at 0 classifier calls, model patched at top level
+      await $.tool.call({
+        tool: 'Agent',
+        subagent_type: 'Explore',
+        description: 'Locate bug in sympy',
+        prompt: 'Find nthroot_mod definition and its tests',
+      });
+      expect(classifierCalls).toBe(0);
+      expect(toolEvents[0].model).toBe('haiku');
+      expect(toolEvents[0].input).toBe(undefined);
+      expect(
+        metrics.some(
+          (m) =>
+            m.event === 'model_router_subagent_route' &&
+            m.attributes.reason === 'readonly_worker' &&
+            m.attributes.model_requested === 'haiku'
+        )
+      ).toBe(true);
+
+      // 2. Flat general-purpose coding worker -> classified via Haiku -> sonnet patched at top level
+      await $.tool.call({
+        tool: 'Agent',
+        subagent_type: 'general-purpose',
+        description: 'Implement nthroot_mod zero fix',
+        prompt: 'Patch sympy/ntheory/residue_ntheory.py and run pytest',
+      });
+      expect(classifierCalls).toBe(1);
+      expect(toolEvents[1].model).toBe('sonnet');
+      expect(toolEvents[1].input).toBe(undefined);
+
+      // 3. Flat explicit model preserved at 0 extra classifier calls
+      await $.tool.call({
+        tool: 'Agent',
+        subagent_type: 'Explore',
+        model: 'opus',
+        description: 'Explicit opus audit',
+        prompt: 'Review auth invariants',
+      });
+      expect(classifierCalls).toBe(1);
+      expect(toolEvents[2].model).toBe('opus');
+    }
+  );
 });
