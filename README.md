@@ -12,13 +12,14 @@
 
 ---
 
-## Three Opt-In Plugins, One Marketplace
+## Four Opt-In Plugins, One Marketplace
 
 | Plugin | Install | What It Does | Footprint |
 | :--- | :--- | :--- | :--- |
 | **`model-router`** *(v0.2.2)* | `/plugin install model-router --marketplace bagude/model-router` | Cache-safe main-thread `effort` modulation (`low` / `medium` / `high`), cache-cold subagent routing (`Haiku` / `Sonnet` / `Opus`), active context-hygiene nudges, `SessionStart` MCP capability directory, `/context-audit`, `/handoff`, and zero-prompt telemetry | In-process mod (`0` external servers, `0` prompt egress) |
 | **`mcp-hub`** *(v0.1.0)* | `/plugin install mcp-hub --marketplace bagude/model-router` | Progressive-disclosure Meta-MCP gateway collapsing downstream MCP tool schemas into **4 lean endpoints** (`~650` tokens constant) with split read/write permission boundaries; also runs standalone in Claude Desktop, Cowork, or Cursor | `4` lean tools (`~650` tokens constant, lazy downstream startup) |
 | **`golden-path`** *(v0.1.0)* | `/plugin install golden-path --marketplace bagude/model-router` | Plug-and-play Company Golden-Path Enforcer & Auto-Scaffolder: drop `<pack-id>/pack.json` + `guidelines.md` folders to auto-detect repo stacks, inject approved deployment frameworks on Turn 1, block unapproved scaffolds via `tool.call`, and maintain persistent `.claude/brief.md` memory | In-process mod + folder-based packs (`0` code edits to customize) |
+| **`app-builder-guard`** *(v0.1.0)* | `/plugin install app-builder-guard --marketplace bagude/model-router` | End-to-end non-dev App Builder Guardrail Suite: Phase 1 plain-English spec-first plan gate, Phase 2 real-time secret/PII/fake-auth shield + automatic silent undo checkpoints (`/undo`), and Phase 3 live build/health verify gate & IT handoff (`/ship`) | In-process mod + folder-based configs (`0` code edits to customize) |
 
 ---
 
@@ -35,6 +36,9 @@
 
 # Optional: Plug-and-play company golden-path stack enforcer & auto-scaffolder
 /plugin install golden-path --marketplace bagude/model-router
+
+# Optional: End-to-end non-dev App Builder Guardrail Suite (Phases 1-3)
+/plugin install app-builder-guard --marketplace bagude/model-router
 ```
 
 ### 2. Try Locally with `--plugin-dir` (Zero Install)
@@ -110,6 +114,18 @@ See [plugins/golden-path/README.md](./plugins/golden-path/README.md) for the 2-m
 
 ---
 
+## Plugin 4: `app-builder-guard` (Non-Dev App Builder Guardrail Suite — Phases 1–3)
+
+Designed for organizations where **non-developers build internal apps with Claude Code**, `plugins/app-builder-guard` combines all three safety & handoff phases into a single plug-and-play plugin customized strictly through plain JSON + Markdown files in `.app-builder-guard/` or `~/.claude/app-builder-guard/`:
+
+- **Phase 1 — Plain-English Spec-First Plan Gate (`specFirst`):** On greenfield app prompts, asks 3–5 jargon-free discovery questions (`intake-questions.md`), drafts `.claude/plan.md`, and blocks source-file writes/scaffolding until the user confirms (*"looks good"*).
+- **Phase 2 — Secret/PII/Auth Shield (`secretShield`) + Automatic Undo Checkpoints (`autoCheckpoint`):** Scans prompts for pasted credentials, hard-blocks hardcoded API keys/tokens, fake hardcoded password checks, direct `.env` writes, `git add .env`, and raw `.csv`/`.xlsx` files in tracked paths—while silently capturing out-of-band git save-points before edits so non-devs can roll back anytime with `/undo`.
+- **Phase 3 — Live Verify & IT Handoff Gate (`verifyAndShip`):** Tracks edited source files, blocks `git push` / `gh pr create` / deploy commands until a build, test, or `/health` check passes, and bundles `/ship` to package a deploy-ready IT handoff summary in `.claude/brief.md`.
+
+See [plugins/app-builder-guard/README.md](./plugins/app-builder-guard/README.md) for customization and per-phase toggles.
+
+---
+
 ## Enterprise Config-as-Code & Rollout
 
 Claude Enterprise server-managed group configs **do not merge** at runtime. `infra/managed-settings/` renders complete, self-contained group JSONs (`base.json` + `groups/*.overlay.json`) and validates them with strict CI security rules:
@@ -135,9 +151,9 @@ npm run config:lint
 ## Local Verification & Testing
 
 ```bash
-npm run validate    # Strict Claude Code manifest & mod validation (marketplace, model-router, mcp-hub, golden-path)
-npm run test:unit   # Unit tests: policy, session-start, mcp-hub, golden-path packs, managed-settings lint
-npm run test:mod    # Claude Code mod integration suites (model-router + golden-path)
+npm run validate    # Strict Claude Code manifest & mod validation (marketplace + all 4 plugins)
+npm run test:unit   # Unit tests: policy, session-start, mcp-hub, golden-path, app-builder-guard, managed-settings
+npm run test:mod    # Claude Code mod integration suites (model-router + golden-path + app-builder-guard)
 npm run ci          # Full offline CI suite (unit tests, config build/lint, safety eval gates, telemetry audit)
 ```
 
@@ -147,7 +163,7 @@ npm run ci          # Full offline CI suite (unit tests, config build/lint, safe
 
 ```text
 model-router/
-├── .claude-plugin/marketplace.json          # Marketplace catalog ("model-router" + "mcp-hub" + "golden-path")
+├── .claude-plugin/marketplace.json          # Marketplace catalog (4 opt-in plugins)
 ├── plugins/
 │   ├── model-router/                        # Core router mod, effort modulation & MCP context hygiene
 │   │   ├── .claude-plugin/plugin.json       # Manifest + userConfig schema
@@ -169,12 +185,18 @@ model-router/
 │   │   ├── mcp-hub.config.example.json      # Example downstream MCP server catalog
 │   │   ├── src/                             # Zero-dependency progressive-disclosure MCP gateway
 │   │   └── tests/                           # End-to-end gateway & read/write boundary tests
-│   └── golden-path/                         # Optional sibling Company Golden-Path Enforcer plugin
-│       ├── .claude-plugin/plugin.json       # Manifest + userConfig (mode, packsDir, autoMemory, telemetry)
-│       ├── packs/                           # Plug-and-play starter packs (web-app, api-service, data-pipeline)
-│       ├── hooks/                           # register.ts, packs.ts, session-start.mjs, pre-compact.mjs
-│       ├── skills/                          # /init-pack wizard & /stack-check auditor
-│       └── tests/                           # golden-path.test.ts + packs.unit.mjs
+│   ├── golden-path/                         # Optional sibling Company Golden-Path Enforcer plugin
+│   │   ├── .claude-plugin/plugin.json       # Manifest + userConfig (mode, packsDir, autoMemory, telemetry)
+│   │   ├── packs/                           # Plug-and-play starter packs (web-app, api-service, data-pipeline)
+│   │   ├── hooks/                           # register.ts, packs.ts, session-start.mjs, pre-compact.mjs
+│   │   ├── skills/                          # /init-pack wizard & /stack-check auditor
+│   │   └── tests/                           # golden-path.test.ts + packs.unit.mjs
+│   └── app-builder-guard/                   # Optional sibling Non-Dev App Builder Guardrail Suite (Phases 1-3)
+│       ├── .claude-plugin/plugin.json       # Manifest + userConfig (mode, configDir, per-phase toggles)
+│       ├── defaults/                        # Starter config.json, intake-questions.md, auth-and-data.md, secret-rules.json, deploy-contract.json
+│       ├── hooks/                           # register.ts, guard.ts, session-start.mjs, checkpoint.mjs, pre-compact.mjs
+│       ├── skills/                          # /init-guard wizard, /undo checkpoint rollback, /ship IT handoff
+│       └── tests/                           # app-builder-guard.test.ts + guard.unit.mjs
 ├── infra/managed-settings/                  # Non-merging Enterprise group configs, security linter & fleet check
 ├── evals/                                   # Safety gate eval suite & zero-prompt telemetry reporter
 ├── docs/                                    # Architecture reference & engineering notes
@@ -189,5 +211,6 @@ model-router/
 - [Plugin Documentation (`model-router`)](./plugins/model-router/README.md)
 - [Meta-MCP Gateway Documentation (`mcp-hub`)](./plugins/mcp-hub/README.md)
 - [Golden-Path Enforcer Documentation (`golden-path`)](./plugins/golden-path/README.md)
+- [App Builder Guard Documentation (`app-builder-guard`)](./plugins/app-builder-guard/README.md)
 - [Security Policy](./SECURITY.md)
 - [Contributing Guide](./CONTRIBUTING.md)
