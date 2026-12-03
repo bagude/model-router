@@ -1,0 +1,7 @@
+{
+  "packs": [
+    "web-app",
+    "api-service",
+    "data-pipeline"
+  ]
+}

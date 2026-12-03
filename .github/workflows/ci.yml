@@ -31,6 +31,8 @@ jobs:
         run: |
           echo '{"cwd":"."}' | node plugins/model-router/hooks/scripts/session-start.mjs
           node plugins/model-router/hooks/scripts/pre-compact.mjs > /dev/null
+          echo '{"cwd":"."}' | node plugins/golden-path/hooks/scripts/session-start.mjs
+          node plugins/golden-path/hooks/scripts/pre-compact.mjs > /dev/null
 
       - name: Run offline benchmark & CI safety gates
         run: npm run eval

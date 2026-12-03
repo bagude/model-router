@@ -1,0 +1,41 @@
+{
+  "id": "api-service",
+  "title": "Approved Backend API / Microservice",
+  "intentDescription": "Building a headless REST/JSON backend API, webhook receiver, or internal microservice without a browser UI",
+  "requireUserChoiceOnNew": false,
+  "detect": {
+    "files": [
+      "openapi.yaml",
+      "openapi.json"
+    ],
+    "packageDeps": [
+      "fastapi",
+      "hono"
+    ]
+  },
+  "approvedStacks": [
+    {
+      "name": "FastAPI (Python 3.12+)",
+      "whenToUse": "Default company backend service with Pydantic validation and auto OpenAPI",
+      "scaffold": "uv init && uv add fastapi uvicorn pydantic"
+    },
+    {
+      "name": "TypeScript + Hono (Node 22+)",
+      "whenToUse": "Lightweight edge/TypeScript JSON APIs",
+      "scaffold": "npm init -y && npm install hono @hono/node-server"
+    }
+  ],
+  "guards": {
+    "blockBashPatterns": [
+      {
+        "pattern": "\\b(pip|uv)\\s+(install|add)\\b[^\\n]*\\b(flask|tornado|bottle)\\b",
+        "reason": "Unapproved Python API framework. Use FastAPI with Pydantic."
+      },
+      {
+        "pattern": "\\b(npm|pnpm|yarn)\\s+(install|add|i)\\b[^\\n]*\\b(express|koa|restify)\\b",
+        "reason": "Unapproved Node API framework. Use Hono (TypeScript) or FastAPI (Python)."
+      }
+    ],
+    "blockWriteFiles": []
+  }
+}
