@@ -1,23 +1,24 @@
-# Claude Code Model Router & MCP Hub (`bagude/model-router`)
+# Claude Code Governance Suite (`bagude/model-router`)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js >= 26](https://img.shields.io/badge/Node.js-%3E%3D26-339933.svg)](https://nodejs.org/)
 [![Claude Code >= 2.1.324](https://img.shields.io/badge/Claude%20Code-%3E%3D2.1.324-C85A32.svg)](https://code.claude.com/)
 
-**Zero-infrastructure cost & context governance for Claude Code — combining cache-safe effort modulation, subagent model routing, deferred MCP discovery, an opt-in Meta-MCP gateway (`mcp-hub`), and Enterprise config-as-code.**
+**Zero-infrastructure cost, context, and architecture governance for Claude Code — combining cache-safe effort modulation, subagent model routing, deferred MCP discovery, an opt-in Meta-MCP gateway (`mcp-hub`), a plug-and-play Company Golden-Path Enforcer (`golden-path`), and Enterprise config-as-code.**
 
-`bagude/model-router` runs natively inside Claude Code with **zero proxy servers**, **zero prompt egress outside your Anthropic contract**, full preservation of prompt caches and explicit `/model` overrides, and an instant `mode: "off"` kill switch.
+`bagude/model-router` runs natively inside Claude Code with **zero proxy servers**, **zero prompt egress outside your Anthropic contract**, full preservation of prompt caches and explicit `/model` overrides, and instant `mode: "off"` kill switches.
 
 ![Architecture Overview](./docs/assets/architecture.png)
 
 ---
 
-## Two Opt-In Plugins, One Marketplace
+## Three Opt-In Plugins, One Marketplace
 
 | Plugin | Install | What It Does | Footprint |
 | :--- | :--- | :--- | :--- |
 | **`model-router`** *(v0.2.2)* | `/plugin install model-router --marketplace bagude/model-router` | Cache-safe main-thread `effort` modulation (`low` / `medium` / `high`), cache-cold subagent routing (`Haiku` / `Sonnet` / `Opus`), active context-hygiene nudges, `SessionStart` MCP capability directory, `/context-audit`, `/handoff`, and zero-prompt telemetry | In-process mod (`0` external servers, `0` prompt egress) |
 | **`mcp-hub`** *(v0.1.0)* | `/plugin install mcp-hub --marketplace bagude/model-router` | Progressive-disclosure Meta-MCP gateway collapsing downstream MCP tool schemas into **4 lean endpoints** (`~650` tokens constant) with split read/write permission boundaries; also runs standalone in Claude Desktop, Cowork, or Cursor | `4` lean tools (`~650` tokens constant, lazy downstream startup) |
+| **`golden-path`** *(v0.1.0)* | `/plugin install golden-path --marketplace bagude/model-router` | Plug-and-play Company Golden-Path Enforcer & Auto-Scaffolder: drop `<pack-id>/pack.json` + `guidelines.md` folders to auto-detect repo stacks, inject approved deployment frameworks on Turn 1, block unapproved scaffolds via `tool.call`, and maintain persistent `.claude/brief.md` memory | In-process mod + folder-based packs (`0` code edits to customize) |
 
 ---
 
@@ -31,6 +32,9 @@
 
 # Optional: Progressive-disclosure Meta-MCP gateway for multi-MCP setups
 /plugin install mcp-hub --marketplace bagude/model-router
+
+# Optional: Plug-and-play company golden-path stack enforcer & auto-scaffolder
+/plugin install golden-path --marketplace bagude/model-router
 ```
 
 ### 2. Try Locally with `--plugin-dir` (Zero Install)
@@ -93,6 +97,19 @@ Copy [plugins/mcp-hub/mcp-hub.config.example.json](./plugins/mcp-hub/mcp-hub.con
 
 ---
 
+## Plugin 3: `golden-path` (Plug-and-Play Company Stack Enforcer & Auto-Scaffolder)
+
+Teams often ship Claude Code skills for approved frameworks, only to discover users start from a blank prompt and Claude scaffolds an un-deployable stack anyway. `plugins/golden-path` enforces company deployment contracts automatically—and every company customizes it strictly by dropping plain JSON + Markdown folders with **zero code edits**:
+
+- **Layered Folder Auto-Discovery (`SessionStart`):** Automatically merges `<pack-id>/pack.json` + `guidelines.md` from built-in starter packs (`web-app`, `api-service`, `data-pipeline`), `~/.claude/golden-path/packs/`, `packsDir` (`GOLDEN_PATH_PACKS_DIR`), and repo-local `.golden-path/packs/`.
+- **Turn-1 Intent Routing (`prompt.submit`):** On greenfield prompts, classifies intent with `Haiku` (`effort: "low"`) and injects `<company_golden_path>` constraints (approved stacks, choice gate, and `.claude/brief.md` memory scaffold) before Claude writes code.
+- **Configurable Enforcement (`tool.call`):** `mode: "enforce"` *(default)* hard-blocks unapproved scaffold commands (`create-vite`, `flask`, `express`, etc.) and config files (`vite.config.*`) with a redirect to approved stacks; `mode: "advise"` injects constraints and logs warnings; `mode: "off"` is an instant kill switch.
+- **Bundled Skills & Hooks:** `/init-pack` (interactive pack folder wizard), `/stack-check` (compliance audit + `.claude/brief.md` sync), `SessionStart`, and `PreCompact` state preservation.
+
+See [plugins/golden-path/README.md](./plugins/golden-path/README.md) for the 2-minute pack customization guide.
+
+---
+
 ## Enterprise Config-as-Code & Rollout
 
 Claude Enterprise server-managed group configs **do not merge** at runtime. `infra/managed-settings/` renders complete, self-contained group JSONs (`base.json` + `groups/*.overlay.json`) and validates them with strict CI security rules:
@@ -118,9 +135,9 @@ npm run config:lint
 ## Local Verification & Testing
 
 ```bash
-npm run validate    # Strict Claude Code manifest & mod validation (marketplace, model-router, mcp-hub)
-npm run test:unit   # Unit tests: policy, session-start MCP directory, mcp-hub gateway, managed-settings lint
-npm run test:mod    # Claude Code mod integration suite (claude plugin test)
+npm run validate    # Strict Claude Code manifest & mod validation (marketplace, model-router, mcp-hub, golden-path)
+npm run test:unit   # Unit tests: policy, session-start, mcp-hub, golden-path packs, managed-settings lint
+npm run test:mod    # Claude Code mod integration suites (model-router + golden-path)
 npm run ci          # Full offline CI suite (unit tests, config build/lint, safety eval gates, telemetry audit)
 ```
 
@@ -130,7 +147,7 @@ npm run ci          # Full offline CI suite (unit tests, config build/lint, safe
 
 ```text
 model-router/
-├── .claude-plugin/marketplace.json          # Marketplace catalog ("model-router" + "mcp-hub")
+├── .claude-plugin/marketplace.json          # Marketplace catalog ("model-router" + "mcp-hub" + "golden-path")
 ├── plugins/
 │   ├── model-router/                        # Core router mod, effort modulation & MCP context hygiene
 │   │   ├── .claude-plugin/plugin.json       # Manifest + userConfig schema
@@ -146,12 +163,18 @@ model-router/
 │   │   │   ├── handoff/SKILL.md             # /handoff skill
 │   │   │   └── context-audit/SKILL.md       # /context-audit skill
 │   │   └── tests/                           # router.test.ts + policy.unit.mjs + session-start.unit.mjs
-│   └── mcp-hub/                             # Optional sibling Meta-MCP plugin
-│       ├── .claude-plugin/plugin.json       # Manifest + userConfig.configPath
-│       ├── .mcp.json                        # Registers mcp-hub stdio server
-│       ├── mcp-hub.config.example.json      # Example downstream MCP server catalog
-│       ├── src/                             # Zero-dependency progressive-disclosure MCP gateway
-│       └── tests/                           # End-to-end gateway & read/write boundary tests
+│   ├── mcp-hub/                             # Optional sibling Meta-MCP plugin
+│   │   ├── .claude-plugin/plugin.json       # Manifest + userConfig.configPath
+│   │   ├── .mcp.json                        # Registers mcp-hub stdio server
+│   │   ├── mcp-hub.config.example.json      # Example downstream MCP server catalog
+│   │   ├── src/                             # Zero-dependency progressive-disclosure MCP gateway
+│   │   └── tests/                           # End-to-end gateway & read/write boundary tests
+│   └── golden-path/                         # Optional sibling Company Golden-Path Enforcer plugin
+│       ├── .claude-plugin/plugin.json       # Manifest + userConfig (mode, packsDir, autoMemory, telemetry)
+│       ├── packs/                           # Plug-and-play starter packs (web-app, api-service, data-pipeline)
+│       ├── hooks/                           # register.ts, packs.ts, session-start.mjs, pre-compact.mjs
+│       ├── skills/                          # /init-pack wizard & /stack-check auditor
+│       └── tests/                           # golden-path.test.ts + packs.unit.mjs
 ├── infra/managed-settings/                  # Non-merging Enterprise group configs, security linter & fleet check
 ├── evals/                                   # Safety gate eval suite & zero-prompt telemetry reporter
 ├── docs/                                    # Architecture reference & engineering notes
@@ -165,5 +188,6 @@ model-router/
 - [Architecture Reference](./docs/architecture.md)
 - [Plugin Documentation (`model-router`)](./plugins/model-router/README.md)
 - [Meta-MCP Gateway Documentation (`mcp-hub`)](./plugins/mcp-hub/README.md)
+- [Golden-Path Enforcer Documentation (`golden-path`)](./plugins/golden-path/README.md)
 - [Security Policy](./SECURITY.md)
 - [Contributing Guide](./CONTRIBUTING.md)

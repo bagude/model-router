@@ -1,0 +1,44 @@
+{
+  "name": "golden-path",
+  "version": "0.1.0",
+  "description": "Plug-and-play company golden-path enforcer & auto-scaffolder for Claude Code: drop pack.json + guidelines.md folders to auto-detect repo stacks, route Turn-1 intent to approved deployment frameworks, block unapproved scaffolds, and maintain persistent .claude/brief.md memory.",
+  "author": {
+    "name": "bagude",
+    "email": "bagude@users.noreply.github.com"
+  },
+  "license": "MIT",
+  "keywords": [
+    "golden-path",
+    "scaffolding",
+    "guardrails",
+    "governance",
+    "memory",
+    "hooks"
+  ],
+  "userConfig": {
+    "mode": {
+      "type": "string",
+      "title": "Enforcement Mode",
+      "description": "Runtime mode: off (kill switch), advise (inject company constraints and warn on unapproved scaffolds), or enforce (inject constraints and hard-block unapproved scaffolds via tool.call). Default: enforce.",
+      "sensitive": false
+    },
+    "packsDir": {
+      "type": "string",
+      "title": "Custom Packs Directory",
+      "description": "Optional absolute path to a folder containing company <pack-id>/pack.json + guidelines.md directories. Overrides built-in starter packs cleanly without modifying code.",
+      "sensitive": false
+    },
+    "autoMemory": {
+      "type": "boolean",
+      "title": "Auto Memory Scaffolding",
+      "description": "When true (default), instructs Claude to create and keep .claude/brief.md updated with the chosen stack, architecture decisions, and deploy target.",
+      "sensitive": false
+    },
+    "telemetry": {
+      "type": "string",
+      "title": "Telemetry Mode",
+      "description": "Metadata-only telemetry: otel (default) or none. Never emits prompt text.",
+      "sensitive": false
+    }
+  }
+}

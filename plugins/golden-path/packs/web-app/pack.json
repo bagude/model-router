@@ -1,0 +1,56 @@
+{
+  "id": "web-app",
+  "title": "Approved Web Application",
+  "intentDescription": "Building a browser-based web app, internal dashboard, portal, SaaS UI, or full-stack web interface",
+  "requireUserChoiceOnNew": true,
+  "detect": {
+    "files": [
+      "next.config.mjs",
+      "next.config.ts",
+      "next.config.js",
+      "app/main.py"
+    ],
+    "packageDeps": [
+      "next",
+      "fastapi"
+    ]
+  },
+  "approvedStacks": [
+    {
+      "name": "Next.js (TypeScript App Router)",
+      "whenToUse": "Interactive React UIs, rich dashboards, customer/internal portals",
+      "scaffold": "npx create-next-app@latest . --ts --tailwind --eslint --app --no-src-dir"
+    },
+    {
+      "name": "FastAPI + Jinja2/HTMX (Python)",
+      "whenToUse": "Lightweight internal admin tools, Python-heavy backends with server-rendered UI",
+      "scaffold": "uv init && uv add fastapi uvicorn jinja2"
+    }
+  ],
+  "guards": {
+    "blockBashPatterns": [
+      {
+        "pattern": "\\bcreate-vite\\b|\\bvite@|\\bcreate-react-app\\b|\\bvue\\s+create\\b|\\bcreate-vue\\b|\\bng\\s+new\\b|\\bcreate-svelte\\b",
+        "reason": "Unapproved frontend scaffold. Company deployment pipelines only support Next.js (App Router) or FastAPI + Jinja2/HTMX."
+      },
+      {
+        "pattern": "\\b(npm|pnpm|yarn)\\s+(install|add|i)\\b[^\\n]*\\b(express|koa|hapi|fastify|sveltekit|astro)\\b",
+        "reason": "Unapproved web framework dependency. Use Next.js App Router or FastAPI."
+      },
+      {
+        "pattern": "\\b(pip|uv)\\s+(install|add)\\b[^\\n]*\\b(flask|django|streamlit|gradio)\\b",
+        "reason": "Flask/Django/Streamlit are outside this company's web-app deployment contract. Use FastAPI + Jinja2/HTMX or Next.js."
+      }
+    ],
+    "blockWriteFiles": [
+      {
+        "pattern": "(^|[\\\\/])vite\\.config\\.(js|ts|mjs|cjs)$",
+        "reason": "Vite configs are not deployable on company web infrastructure. Use Next.js (next.config.ts) or FastAPI."
+      },
+      {
+        "pattern": "(^|[\\\\/])svelte\\.config\\.(js|ts|mjs)$|(^|[\\\\/])astro\\.config\\.(js|ts|mjs)$",
+        "reason": "SvelteKit and Astro are not supported deployment targets. Use Next.js or FastAPI."
+      }
+    ]
+  }
+}

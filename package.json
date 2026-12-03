@@ -8,9 +8,9 @@
     "node": ">=26.0.0"
   },
   "scripts": {
-    "test:unit": "node --test plugins/model-router/tests/policy.unit.mjs plugins/model-router/tests/session-start.unit.mjs plugins/mcp-hub/tests/mcp-hub.test.mjs infra/managed-settings/managed-settings.test.mjs",
-    "test:mod": "claude plugin test plugins/model-router",
-    "validate": "claude plugin validate --strict . && claude plugin validate --strict plugins/model-router && claude plugin validate --strict plugins/mcp-hub",
+    "test:unit": "node --test plugins/model-router/tests/policy.unit.mjs plugins/model-router/tests/session-start.unit.mjs plugins/mcp-hub/tests/mcp-hub.test.mjs plugins/golden-path/tests/packs.unit.mjs infra/managed-settings/managed-settings.test.mjs",
+    "test:mod": "claude plugin test plugins/model-router && claude plugin test plugins/golden-path",
+    "validate": "claude plugin validate --strict . && claude plugin validate --strict plugins/model-router && claude plugin validate --strict plugins/mcp-hub && claude plugin validate --strict plugins/golden-path",
     "config:build": "node infra/managed-settings/render.mjs",
     "config:check": "node infra/managed-settings/render.mjs --check",
     "config:lint": "node infra/managed-settings/lint.mjs",

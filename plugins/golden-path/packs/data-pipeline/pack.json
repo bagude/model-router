@@ -1,0 +1,33 @@
+{
+  "id": "data-pipeline",
+  "title": "Approved Data Pipeline / ETL Job",
+  "intentDescription": "Building a batch ETL pipeline, data ingestion job, warehouse transform, or scheduled analytics workflow",
+  "requireUserChoiceOnNew": false,
+  "detect": {
+    "files": [
+      "dbt_project.yml",
+      "dagster.yaml"
+    ],
+    "packageDeps": [
+      "dbt-core",
+      "dagster",
+      "polars"
+    ]
+  },
+  "approvedStacks": [
+    {
+      "name": "Python + Polars / DuckDB (with dbt for SQL transforms)",
+      "whenToUse": "Batch ETL, warehouse modeling, and reproducible analytics jobs",
+      "scaffold": "uv init && uv add polars duckdb pydantic"
+    }
+  ],
+  "guards": {
+    "blockBashPatterns": [
+      {
+        "pattern": "\\b(pip|uv)\\s+(install|add)\\b[^\\n]*\\b(luigi|airflow)\\b",
+        "reason": "Self-hosted Airflow/Luigi jobs are deprecated. Use Python + Polars/DuckDB or dbt."
+      }
+    ],
+    "blockWriteFiles": []
+  }
+}

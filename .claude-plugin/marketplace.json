@@ -5,7 +5,7 @@
     "email": "bagude@users.noreply.github.com"
   },
   "metadata": {
-    "description": "Open-source Claude Code plugins for cache-safe effort modulation, subagent model routing, MCP context hygiene, and cost governance.",
+    "description": "Open-source Claude Code plugins for cache-safe effort modulation, subagent model routing, MCP context hygiene, company golden-path scaffolding & guardrails, and cost governance.",
     "version": "0.2.2"
   },
   "plugins": [
@@ -45,6 +45,25 @@
         "progressive-disclosure",
         "context-hygiene",
         "cost-governance"
+      ]
+    },
+    {
+      "name": "golden-path",
+      "source": "./plugins/golden-path",
+      "description": "Plug-and-play company golden-path enforcer & auto-scaffolder: drop pack.json + guidelines.md folders to auto-detect repo stacks, route Turn-1 intent to approved deployment frameworks, block unapproved scaffolds, and maintain persistent .claude/brief.md memory.",
+      "version": "0.1.0",
+      "author": {
+        "name": "bagude",
+        "email": "bagude@users.noreply.github.com"
+      },
+      "license": "MIT",
+      "keywords": [
+        "golden-path",
+        "scaffolding",
+        "guardrails",
+        "governance",
+        "memory",
+        "hooks"
       ]
     }
   ]
