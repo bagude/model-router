@@ -17,7 +17,7 @@ import { pathToFileURL } from 'node:url';
 import { DownstreamMcpClient } from './downstream-client.mjs';
 import { createLineReader, writeJsonRpc } from './stdio-rpc.mjs';
 
-const SERVER_INFO = { name: 'mcp-hub', version: '0.1.0' };
+const SERVER_INFO = { name: 'mcp-hub', version: '0.1.1' };
 const PROTOCOL_VERSION = '2024-11-05';
 
 export const HUB_TOOLS = [

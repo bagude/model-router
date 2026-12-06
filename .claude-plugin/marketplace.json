@@ -6,14 +6,14 @@
   },
   "metadata": {
     "description": "Open-source Claude Code plugins for cache-safe effort modulation, subagent model routing, MCP context hygiene, company golden-path scaffolding & guardrails, and cost governance.",
-    "version": "0.2.2"
+    "version": "0.3.0"
   },
   "plugins": [
     {
       "name": "model-router",
       "source": "./plugins/model-router",
       "description": "Cache-safe Claude Code effort modulation (low/medium/high), subagent model routing, MCP deferred-discovery & /context-audit hygiene, zero-prompt telemetry, and /handoff skill.",
-      "version": "0.2.2",
+      "version": "0.3.0",
       "author": {
         "name": "bagude",
         "email": "bagude@users.noreply.github.com"
@@ -32,7 +32,7 @@
       "name": "mcp-hub",
       "source": "./plugins/mcp-hub",
       "description": "Progressive-disclosure Meta-MCP gateway ('One MCP to Rule Them All'): collapses hundreds of downstream MCP tool schemas into 4 lean discovery and split read/write endpoints (~650 tokens constant).",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "author": {
         "name": "bagude",
         "email": "bagude@users.noreply.github.com"

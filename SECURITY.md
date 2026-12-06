@@ -28,6 +28,7 @@ Current source is tested on Node.js 22.18.0 and 26. The table also records the m
 
 | Version | Supported | Minimum Claude Code | Minimum Node.js |
 | :--- | :---: | :---: | :---: |
+| `0.3.x` | Yes | `2.1.324+` (tested on `2.1.333`) | `22.18.0+` |
 | `0.2.x` | Yes | `2.1.324+` (tested on `2.1.333`) | `26.0.0+` |
 | `0.1.x` | No | `2.1.324+` | `26.0.0+` |
 
