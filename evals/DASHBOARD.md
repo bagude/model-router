@@ -13,14 +13,18 @@ npm run dashboard -- --demo
 Generate from your local telemetry log:
 
 ```bash
-npm run dashboard -- --jsonl ~/.claude/model-router-metrics.jsonl
+npm run dashboard -- --jsonl ~/.claude/plugins/data/model-router-model-router/model-router-metrics.jsonl
 ```
 
 Watch mode (regenerates on file changes):
 
 ```bash
-npm run dashboard -- --jsonl ~/.claude/model-router-metrics.jsonl --watch
+npm run dashboard -- --jsonl ~/.claude/plugins/data/model-router-model-router/model-router-metrics.jsonl --watch
 ```
+
+The log lives in the plugin's data folder: `~/.claude/plugins/data/<plugin>-<marketplace>/model-router-metrics.jsonl`. The path above is for an install from the `model-router` marketplace; set the `jsonlPath` option to write somewhere else. The router only writes this file when its `telemetry` option is `jsonl` or `both`.
+
+The **Model Distribution** card counts finished turns by the model that actually ran, including models outside the three tiers. The **Proposed Tier** card counts what the classifier proposed; in shadow mode, and for the main thread under the `balanced` strategy, the proposal is not applied, so the two cards differ.
 
 Custom output path:
 
