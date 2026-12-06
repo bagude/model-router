@@ -135,14 +135,31 @@ Claude Enterprise server-managed group configs **do not merge** at runtime. `inf
 - Immutable semver tag pinning (`v0.2.2`) and `autoUpdate: false` enforced on `prod-*` configs
 - Zero Fable auto-routing
 
-```bash
-# 1. Verify fleet meets Claude Code >= 2.1.324
-npm run fleet:check
+The three active rollout overlays are **templates, not ready-to-upload settings**. Replace the
+`org/model-router` marketplace source in `pilot-shadow`, `pilot-live`, and `prod-rollout`
+with your organization-owned GitHub fork or marketplace repository. Keep
+`allowManagedModsOnly: true`; uploading these templates unchanged or pointing them at a
+personal namespace is not a substitute for an organization-owned marketplace.
 
-# 2. Render & lint all 4 Enterprise rollout group configs (everyone-else, pilot-shadow, pilot-live, prod-rollout)
+Set both pilot groups to the same ref you actually published in that repository, and pin
+production to a protected release tag. The public example `pilot-v1` is not a published ref
+in this upstream repository. Verify that the refs exist **in your repository**, that the
+repositories and ref are accessible to your fleet, and that their catalogs contain the
+`model-router` plugin. For example, for a pilot branch and a production tag:
+
+```bash
+git ls-remote --exit-code https://github.com/MY-ORG/model-router.git refs/heads/MY-PILOT-REF
+git ls-remote --exit-code https://github.com/MY-ORG/model-router.git refs/tags/MY-PROD-TAG
+
+npm run fleet:check
 npm run config:build
-npm run config:lint
+npm run config:lint -- --deploy-owner MY-ORG
 ```
+
+For a pilot tag, verify `refs/tags/MY-PILOT-REF` instead. Ordinary `npm run config:lint`
+is an offline check and warns about the checked-in marketplace placeholders. The
+pre-upload `--deploy-owner` check fails on placeholders, missing refs, and mismatched
+GitHub owners; it does not connect to GitHub or check remote access or organization status.
 
 **Instant Rollback:** Set `"mode": "off"` in `pluginConfigs["model-router@<marketplace>"].options` and re-render. Active sessions revert to the Admin Baseline immediately while keeping `cc-plugin-sec-default@builtin` and `ENABLE_TOOL_SEARCH` intact.
 

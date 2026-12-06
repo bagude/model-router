@@ -11,8 +11,11 @@
  *   Rule 5: No config may default to or auto-route to "fable".
  *   Rule 6: Validates optional group-precedence.json and emits multi-group precedence advisories.
  *
+ * Pre-upload mode additionally requires an explicit GitHub owner for the managed
+ * router marketplace. The default offline lint still accepts the checked-in templates.
+ *
  * Usage:
- *   node infra/managed-settings/lint.mjs [--dist <dir>] [--precedence <file>]
+ *   node infra/managed-settings/lint.mjs [--dist <dir>] [--precedence <file>] [--deploy-owner <org>]
  */
 
 import fs from "node:fs";
@@ -29,6 +32,10 @@ export const SEMVER_TAG_RE = /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z
 export const FORBIDDEN_PROD_REFS = new Set(["main", "master", "head", "latest"]);
 
 const ROUTER_PLUGIN_RE = /^model-router@/;
+const SAMPLE_MARKETPLACE_REPO = "org/model-router";
+const SAMPLE_OWNERS = new Set(["org", "your-org", "example-org"]);
+const GITHUB_OWNER_RE = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i;
+const GITHUB_REPO_RE = /^[a-z0-9_.-]{1,100}$/i;
 const FABLE_RE = /\bfable\b/i;
 const PROSE_OR_DENY_KEYS = new Set([
   "policyNote",
@@ -76,7 +83,7 @@ function findFableReferences(node, currentPath, hits) {
   }
 }
 
-export function lintConfig(config, rawGroupName) {
+export function lintConfig(config, rawGroupName, { deployOwner } = {}) {
   const groupName = rawGroupName.replace(/\.json$/i, "");
   const errors = [];
   const warnings = [];
@@ -84,6 +91,13 @@ export function lintConfig(config, rawGroupName) {
   if (!isPlainObject(config)) {
     errors.push(`[${groupName}] Root config must be a JSON object.`);
     return { groupName, errors, warnings };
+  }
+
+  const requireDeployOwner = deployOwner !== undefined;
+  const validDeployOwner = requireDeployOwner && typeof deployOwner === "string" &&
+    GITHUB_OWNER_RE.test(deployOwner) && !SAMPLE_OWNERS.has(deployOwner.toLowerCase());
+  if (requireDeployOwner && !validDeployOwner) {
+    errors.push(`[Deploy][${groupName}] --deploy-owner must name the actual GitHub organization that owns your marketplace.`);
   }
 
   // Rule 1: prependPlugins must exist and index 0 MUST be cc-plugin-sec-default@builtin
@@ -150,13 +164,33 @@ export function lintConfig(config, rawGroupName) {
     }
 
     const marketplaceName = pluginId.slice("model-router@".length);
-    if (
-      marketplaceName !== "builtin" &&
-      (!isPlainObject(config.extraKnownMarketplaces) || !(marketplaceName in config.extraKnownMarketplaces))
-    ) {
-      warnings.push(
-        `[Rule 3][${groupName}] Enabled router plugin "${pluginId}" references marketplace "${marketplaceName}" not declared in extraKnownMarketplaces.`
+    if (marketplaceName === "builtin") continue;
+    const marketplaces = config.extraKnownMarketplaces;
+    if (!isPlainObject(marketplaces) || !Object.hasOwn(marketplaces, marketplaceName)) {
+      const msg = `Enabled router plugin "${pluginId}" references marketplace "${marketplaceName}" not declared in extraKnownMarketplaces.`;
+      (requireDeployOwner ? errors : warnings).push(`[${requireDeployOwner ? "Deploy" : "Rule 3"}][${groupName}] ${msg}`);
+      continue;
+    }
+
+    const source = marketplaces[marketplaceName]?.source;
+    const repo = source?.repo;
+    if (typeof repo === "string" && repo.toLowerCase() === SAMPLE_MARKETPLACE_REPO) {
+      (requireDeployOwner ? errors : warnings).push(
+        `[Deploy][${groupName}] Marketplace "${marketplaceName}" still uses the sample "${SAMPLE_MARKETPLACE_REPO}". Set it to your organization-owned GitHub repo and verify its ref before upload.`
       );
+      continue;
+    }
+
+    if (requireDeployOwner && validDeployOwner) {
+      const parts = typeof repo === "string" ? repo.split("/") : [];
+      if (source?.source !== "github" || parts.length !== 2 ||
+          parts[0].toLowerCase() !== deployOwner.toLowerCase() || !GITHUB_REPO_RE.test(parts[1]) ||
+          parts[1] === "." || parts[1] === "..") {
+        errors.push(`[Deploy][${groupName}] Marketplace "${marketplaceName}" must use a GitHub repository owned by "${deployOwner}" (found ${JSON.stringify(repo)}).`);
+      }
+      if (typeof source?.ref !== "string" || !source.ref || source.ref !== source.ref.trim()) {
+        errors.push(`[Deploy][${groupName}] Marketplace "${marketplaceName}" must explicitly declare its GitHub ref.`);
+      }
     }
   }
 
@@ -336,6 +370,7 @@ export function lintPrecedence(precedenceData, renderedGroupNames) {
 export function lintDist({
   distDir = path.join(__dirname, "dist"),
   precedencePath = path.join(__dirname, "group-precedence.json"),
+  deployOwner,
 } = {}) {
   const errors = [];
   const warnings = [];
@@ -372,7 +407,7 @@ export function lintDist({
       continue;
     }
 
-    const res = lintConfig(parsed, groupName);
+    const res = lintConfig(parsed, groupName, { deployOwner });
     results.push(res);
     errors.push(...res.errors);
     warnings.push(...res.warnings);
@@ -409,6 +444,8 @@ function parseArgs(argv) {
       options.distDir = path.resolve(argv[++i]);
     } else if (arg === "--precedence" && argv[i + 1]) {
       options.precedencePath = path.resolve(argv[++i]);
+    } else if (arg === "--deploy-owner" && argv[i + 1] && !argv[i + 1].startsWith("--")) {
+      options.deployOwner = argv[++i];
     } else if (arg === "--help" || arg === "-h") {
       options.help = true;
     } else {
@@ -422,7 +459,7 @@ function main() {
   try {
     const options = parseArgs(process.argv.slice(2));
     if (options.help) {
-      console.log("Usage: node lint.mjs [--dist <dir>] [--precedence <file>]");
+      console.log("Usage: node lint.mjs [--dist <dir>] [--precedence <file>] [--deploy-owner <org>]");
       process.exit(0);
     }
 
