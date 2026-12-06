@@ -70,3 +70,11 @@ Register `mcp-hub` as your single MCP server in `.mcp.json` (or Claude Code `--m
 ```bash
 npm run test:unit
 ```
+
+### Downstream connection failures
+
+A missing executable or a disconnected server fails only the affected call. Other
+configured servers remain available, and a later request can reconnect. If the
+server reconnects between tool lookup and execution, retry discovery so the hub can
+check the current tool definition. The hub never automatically replays an
+interrupted tool call; check downstream state before manually retrying a write.

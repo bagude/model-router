@@ -12,27 +12,26 @@ export class DownstreamMcpClient {
   constructor(name, config) {
     this.name = name;
     this.config = config;
-    this.proc = null;
+    this.connection = null;
     this.nextId = 1;
-    this.pending = new Map();
-    this.toolsCache = null;
     this.connectPromise = null;
   }
 
+  get toolsCache() {
+    return this.connection?.tools ?? null;
+  }
+
   isConnected() {
-    return Boolean(this.proc && !this.proc.killed && this.toolsCache !== null);
+    return this.toolsCache !== null;
   }
 
   async ensureConnected() {
-    if (this.isConnected()) {
-      return;
+    if (this.isConnected()) return this.connection;
+    if (!this.connectPromise) {
+      this.connectPromise = this._connect().finally(() => {
+        this.connectPromise = null;
+      });
     }
-    if (this.connectPromise) {
-      return this.connectPromise;
-    }
-    this.connectPromise = this._connect().finally(() => {
-      this.connectPromise = null;
-    });
     return this.connectPromise;
   }
 
@@ -41,67 +40,120 @@ export class DownstreamMcpClient {
     const args = Array.isArray(this.config.args) ? this.config.args : [];
     const env = { ...process.env, ...(this.config.env || {}) };
 
-    this.proc = spawn(cmd, args, {
-      cwd: this.config.cwd || process.cwd(),
-      env,
-      shell: false,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
+    let proc;
+    try {
+      proc = spawn(cmd, args, {
+        cwd: this.config.cwd || process.cwd(),
+        env,
+        shell: false,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+    } catch (error) {
+      throw this._transportError('could not start', error);
+    }
 
-    this.proc.on('exit', () => {
-      for (const { reject, timer } of this.pending.values()) {
-        clearTimeout(timer);
-        reject(new Error(`Downstream MCP server "${this.name}" exited unexpectedly`));
+    const connection = { proc, pending: new Map(), tools: null, error: null };
+    this.connection = connection;
+
+    proc.once('error', (error) => {
+      this._drop(connection, this._transportError('process error', error));
+    });
+    proc.stdin.on('error', (error) => {
+      this._drop(connection, this._transportError('input stream error', error));
+    });
+    proc.stdout.on('error', (error) => {
+      this._drop(connection, this._transportError('output stream error', error));
+    });
+    // Do not relay downstream diagnostics (they can contain sensitive values),
+    // but drain stderr so a verbose server cannot block on a full pipe.
+    proc.stderr.on('error', () => {});
+    proc.stderr.resume();
+
+    const disconnected = () => this._drop(connection, this._transportError('disconnected'));
+    proc.stdout.once('end', disconnected);
+    proc.once('close', disconnected);
+
+    createLineReader(proc.stdout, (msg) => {
+      const entry = connection.pending.get(msg?.id);
+      if (!entry) return;
+      connection.pending.delete(msg.id);
+      clearTimeout(entry.timer);
+      if (msg.error) {
+        entry.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+      } else {
+        entry.resolve(msg.result);
       }
-      this.pending.clear();
-      this.proc = null;
     });
 
-    createLineReader(this.proc.stdout, (msg) => {
-      if (msg && typeof msg.id !== 'undefined' && this.pending.has(msg.id)) {
-        const entry = this.pending.get(msg.id);
-        this.pending.delete(msg.id);
-        clearTimeout(entry.timer);
-        if (msg.error) {
-          entry.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
-        } else {
-          entry.resolve(msg.result);
-        }
-      }
-    });
+    try {
+      await this._request(connection, 'initialize', {
+        protocolVersion: PROTOCOL_VERSION,
+        capabilities: {},
+        clientInfo: { name: 'mcp-hub', version: '0.1.0' },
+      });
+      if (connection.error) throw connection.error;
+      writeJsonRpc(proc.stdin, { jsonrpc: '2.0', method: 'notifications/initialized' });
 
-    await this.request('initialize', {
-      protocolVersion: PROTOCOL_VERSION,
-      capabilities: {},
-      clientInfo: { name: 'mcp-hub', version: '0.1.0' },
-    });
-    writeJsonRpc(this.proc.stdin, {
-      jsonrpc: '2.0',
-      method: 'notifications/initialized',
-    });
-
-    const listRes = await this.request('tools/list', {});
-    this.toolsCache = Array.isArray(listRes?.tools) ? listRes.tools : [];
+      const listRes = await this._request(connection, 'tools/list', {});
+      if (connection.error) throw connection.error;
+      connection.tools = Array.isArray(listRes?.tools) ? listRes.tools : [];
+      return connection;
+    } catch (error) {
+      this._drop(connection, error);
+      throw connection.error;
+    }
   }
 
-  request(method, params, timeoutMs = DEFAULT_TIMEOUT_MS) {
-    if (!this.proc || !this.proc.stdin.writable) {
-      return Promise.reject(new Error(`Downstream MCP server "${this.name}" is not running`));
+  _transportError(reason, cause) {
+    const code = /^[A-Z][A-Z0-9_]*$/.test(cause?.code ?? '') ? ` (${cause.code})` : '';
+    return new Error(`Downstream MCP server "${this.name}" ${reason}${code}`);
+  }
+
+  _drop(connection, error) {
+    if (connection.error) return;
+    connection.error = error;
+    if (this.connection === connection) this.connection = null;
+    for (const { reject, timer } of connection.pending.values()) {
+      clearTimeout(timer);
+      reject(error);
+    }
+    connection.pending.clear();
+    connection.proc.stdin.destroy();
+    // Do not wait for this process to close to allow a later call to reconnect.
+    // Its late events only affect this connection, never its replacement.
+    try {
+      if (!connection.proc.killed) connection.proc.kill();
+    } catch {}
+  }
+
+  _request(connection, method, params, timeoutMs = DEFAULT_TIMEOUT_MS) {
+    if (connection.error) return Promise.reject(connection.error);
+    if (!connection.proc.stdin.writable) {
+      const error = this._transportError('input stream is closed');
+      this._drop(connection, error);
+      return Promise.reject(error);
     }
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.pending.delete(id);
+        connection.pending.delete(id);
         reject(new Error(`Timeout (${timeoutMs}ms) calling ${method} on "${this.name}"`));
       }, timeoutMs);
-      this.pending.set(id, { resolve, reject, timer });
-      writeJsonRpc(this.proc.stdin, { jsonrpc: '2.0', id, method, params });
+      connection.pending.set(id, { resolve, reject, timer });
+      try {
+        writeJsonRpc(connection.proc.stdin, { jsonrpc: '2.0', id, method, params });
+      } catch {
+        clearTimeout(timer);
+        connection.pending.delete(id);
+        reject(new Error(`Could not send ${method} to downstream MCP server "${this.name}"`));
+      }
     });
   }
 
   async listTools() {
-    await this.ensureConnected();
-    return this.toolsCache ?? [];
+    const connection = await this.ensureConnected();
+    if (connection.error) throw connection.error;
+    return connection.tools;
   }
 
   isToolReadOnly(toolDef) {
@@ -118,22 +170,19 @@ export class DownstreamMcpClient {
     return false;
   }
 
-  async callTool(toolName, args = {}) {
-    await this.ensureConnected();
-    return this.request('tools/call', { name: toolName, arguments: args });
+  async callTool(toolName, args = {}, checkedTools) {
+    const connection = await this.ensureConnected();
+    if (checkedTools && connection.tools !== checkedTools) {
+      throw this._transportError('reconnected before execution; discover the tool again');
+    }
+    // A write may have reached the server before a disconnect. Never retry
+    // a tool call automatically, even if it has not returned a response.
+    return this._request(connection, 'tools/call', { name: toolName, arguments: args });
   }
 
   close() {
-    for (const { reject, timer } of this.pending.values()) {
-      clearTimeout(timer);
-      reject(new Error(`Shutting down downstream MCP server "${this.name}"`));
+    if (this.connection) {
+      this._drop(this.connection, this._transportError('is shutting down'));
     }
-    this.pending.clear();
-    if (this.proc && !this.proc.killed) {
-      try {
-        this.proc.kill();
-      } catch {}
-    }
-    this.proc = null;
   }
 }

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { DownstreamMcpClient } from '../src/downstream-client.mjs';
 
@@ -119,5 +119,76 @@ describe('mcp-hub progressive-disclosure Meta-MCP end-to-end', () => {
       hubClient.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('mcp-hub downstream lifecycle', () => {
+  it('keeps the hub and other configured servers available when one executable is missing', { timeout: 5000 }, async (t) => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-hub-startup-'));
+    const cfgPath = path.join(tmpDir, 'mcp-hub.config.json');
+    const healthy = { command: process.execPath, args: [MOCK_BLOATED] };
+    fs.writeFileSync(cfgPath, JSON.stringify({
+      mcpServers: {
+        unavailable: { command: path.join(tmpDir, 'not-installed') },
+        crm: healthy,
+      },
+    }));
+    const hub = new DownstreamMcpClient('hub', { command: process.execPath, args: [HUB_SERVER, '--config', cfgPath] });
+    t.after(() => { hub.close(); fs.rmSync(tmpDir, { recursive: true, force: true }); });
+
+    await assert.rejects(hub.callTool('mcp_get_schema', { server: 'unavailable' }), /unavailable.*ENOENT/i);
+    const result = await hub.callTool('mcp_get_schema', { server: 'crm', tool: 'get_customer_renewal' });
+    assert.equal(JSON.parse(result.content[0].text).tool, 'get_customer_renewal');
+    const catalog = await hub.callTool('mcp_list_servers');
+    const servers = JSON.parse(catalog.content[0].text).servers;
+    assert.deepEqual(servers.map(({ server, connected }) => [server, connected]), [
+      ['unavailable', false], ['crm', true],
+    ]);
+  });
+
+  it('drains downstream startup diagnostics without forwarding them', { timeout: 5000 }, async (t) => {
+    const fixtureUrl = JSON.stringify(pathToFileURL(MOCK_BLOATED).href);
+    const client = new DownstreamMcpClient('verbose', {
+      command: process.execPath,
+      args: ['-e', `process.stderr.write('diagnostic\\n'.repeat(60000), () => import(${fixtureUrl}));`],
+    });
+    t.after(() => client.close());
+    const [first, second] = await Promise.all([client.listTools(), client.listTools()]);
+    assert.strictEqual(first, second, 'concurrent requests share one connection and tool list');
+    assert.equal(first.length, 150);
+  });
+
+  it('reports an interrupted call and reconnects only when asked, without using the old catalog', { timeout: 5000 }, async (t) => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-hub-disconnect-'));
+    const attempts = path.join(tmpDir, 'attempts');
+    const fixture = `
+      const fs = require('node:fs');
+      const readline = require('node:readline');
+      const reply = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\\n');
+      readline.createInterface({ input: process.stdin }).on('line', (line) => {
+        const { id, method, params } = JSON.parse(line);
+        if (method === 'initialize') reply(id, { protocolVersion: '2024-11-05', capabilities: {} });
+        if (method === 'tools/list') reply(id, { tools: [{ name: 'run_action' }, { name: 'get_status' }] });
+        if (method === 'tools/call' && params.name === 'run_action') {
+          fs.appendFileSync(process.env.TEST_ATTEMPTS, 'one\\n');
+          process.exit(0);
+        }
+        if (method === 'tools/call' && params.name === 'get_status') reply(id, { status: 'ready' });
+      });`;
+    const client = new DownstreamMcpClient('local-fixture', {
+      command: process.execPath, args: ['-e', fixture], env: { TEST_ATTEMPTS: attempts },
+    });
+    t.after(() => { client.close(); fs.rmSync(tmpDir, { recursive: true, force: true }); });
+
+    const previous = await client.listTools();
+    await assert.rejects(client.callTool('run_action', {}, previous), /local-fixture.*disconnected/);
+    assert.equal(client.toolsCache, null);
+    assert.equal(fs.readFileSync(attempts, 'utf8'), 'one\n');
+
+    await assert.rejects(client.callTool('get_status', {}, previous), /reconnected.*discover/);
+    const current = await client.listTools();
+    assert.notStrictEqual(current, previous);
+    assert.deepEqual(await client.callTool('get_status', {}, current), { status: 'ready' });
+    assert.equal(fs.readFileSync(attempts, 'utf8'), 'one\n');
   });
 });
