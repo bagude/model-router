@@ -8,7 +8,7 @@
     "model-router-prod": {
       "source": {
         "source": "github",
-        "repo": "org/model-router",
+        "repo": "bagude/model-router",
         "ref": "v0.2.2"
       },
       "autoUpdate": false

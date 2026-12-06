@@ -8,7 +8,7 @@
     "model-router-pilot": {
       "source": {
         "source": "github",
-        "repo": "org/model-router",
+        "repo": "bagude/model-router",
         "ref": "pilot-v1"
       },
       "autoUpdate": false
