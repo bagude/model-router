@@ -40,7 +40,7 @@ describe('tryLocalClassify', () => {
   });
 
   it('should classify JSDoc additions as mechanical', () => {
-    const prompt = 'Add JSDoc comments to the helper functions in src/utils.ts';
+    const prompt = 'Add a JSDoc comment to the formatDate function in src/utils.ts';
     const sanitized = sanitizeForClassifier(prompt);
     const result = tryLocalClassify(prompt, sanitized, {
       currentTier: null,
