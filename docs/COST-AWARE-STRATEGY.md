@@ -2,34 +2,29 @@
 
 ## Overview
 
-The `cost-aware` strategy is a cache-aware model switching algorithm that estimates the expected cost per turn for staying on the current model versus switching to a new one. It only switches models when the expected savings over the remaining turns exceed the cost of rebuilding the prompt cache on the new model.
+The `cost-aware` strategy routes like `aggressive` and adds one thing: a downward move (for example Sonnet to Haiku) happens only when the estimated saving over the expected remaining turns beats the cost of rebuilding the prompt cache on the cheaper model. Cost never blocks an upward move.
 
 ## Motivation
 
-Previous strategies had trade-offs:
-- **v0.1 (aggressive)**: Lost money (+21-37% vs always-Sonnet) because mid-session model switches invalidated the prompt cache, requiring expensive cache rebuilds
-- **v0.2 (balanced)**: Avoided cache invalidation by mostly never switching the main-thread model, leaving savings on the table
+`aggressive` is a monotonic upward ratchet: it never moves down mid-session, so it keeps paying for a larger model after a task turns mechanical. `balanced` avoids cache rebuilds by never switching the main-thread model, which also means it only reaches Opus on a Turn-1 risk action. `cost-aware` keeps `aggressive`'s escalation and tries to recover some of the cost of running on a bigger model than the current task needs.
 
-The cost-aware strategy addresses both issues by:
-1. Explicitly modeling cache rebuild costs
-2. Making switching decisions based on expected savings over remaining turns
-3. Respecting all existing safety rules
+An earlier draft of this strategy applied the cost rule to upward moves as well. A pricier model can never win that comparison, so it never escalated and lost the classifier's risk and scope signals. That is fixed: the rule below is the shipped one.
 
 ## Decision Algorithm
 
-For each prompt, the cost-aware strategy:
+The decision is one pure function, `decideCostAwareTier` in `plugins/model-router/hooks/cost-aware.ts`. Both `hooks/register.ts` and `evals/compare-strategies.mjs` call it.
 
-1. **Classifies the prompt** using the Haiku classifier (same as aggressive)
-2. **Evaluates the candidate tier** using existing safety rules (risk_action → Opus, cross_service, etc.)
-3. **Estimates remaining turns** in the session using simple heuristics:
-   - `complex`: 5 turns
-   - `routine`: 3 turns
-   - `mechanical`: 1 turn
-   - Adjusted by context size (longer context suggests closer to end)
-4. **Calculates expected costs**:
-   - **Stay cost**: `(turn cost on current model) × (remaining turns)`
-   - **Switch cost**: `(cache rebuild cost) + (turn cost on new model) × (remaining turns)`
-5. **Switches only if**: `stay cost - switch cost > $0.0001` (threshold to avoid churn)
+Everything before it in the handler is unchanged: pins, user locks, the hold while the session is on Opus (`state.tier === 'complex'`), short approvals, and the thinking-history gate for upward moves.
+
+1. **No previous tier** (turn 1 or after `/clear`): take the classifier's candidate. Nothing is cached yet.
+2. **Candidate higher than previous**: escalate, exactly as `aggressive` does. Cost never blocks it.
+3. **Candidate equal**: stay.
+4. **Candidate lower than previous**: the only cost-gated case. Hold the current tier unless both hold:
+   - the thinking-history gate allows a cross-model switch (no thinking blocks in history, or `allowCrossModelThinkingSwitch` is on). A downward cross-model switch after thinking blocks is unverified, so it is blocked by the same gate as an upward one;
+   - `(stay turn cost - switch turn cost) x remaining turns - cache rebuild cost > $0.0001`.
+   If a price is unknown, hold.
+
+Remaining turns are guessed from the candidate tier: `complex` 5, `routine` 3, `mechanical` 1, halved (rounded, minimum 1) above 50k context tokens.
 
 ## Cost Model
 
@@ -59,37 +54,42 @@ Centralized in `plugins/model-router/hooks/pricing.ts`:
 
 ## Expected Output Tokens by Tier
 
-Based on historical data:
+Fixed guesses (no measured data behind them):
 - `mechanical`: 260 tokens
 - `routine`: 900 tokens
 - `complex`: 1850 tokens
 
-## Safety Rules
-
-The cost-aware strategy respects all existing safety rules:
-- **User pins** (`#haiku`, `#sonnet`, `#opus`): Always honored
-- **Manual model selection**: Locks the model
-- **Thinking history**: Blocks escalation to prevent cross-model thinking issues
-- **Risk actions** (prod_mutation, iam_auth_change, etc.): Escalates to Opus
-- **Cross-service scope**: Routes to Opus
-- **Haiku context ceiling**: Blocks Haiku above 100k tokens
-
 ## Evaluation Results
 
-Comparison on 18 multi-turn prompts (6 sessions):
+`node evals/compare-strategies.mjs` replays 18 hand-written turns in 6 sessions (`evals/dataset-multiturn.jsonl`) with a canned classifier answer per turn.
 
-| Strategy | Total Cost | vs Balanced | vs Aggressive |
+| Strategy | Total cost | vs Balanced | vs Aggressive |
 |----------|-----------|-------------|---------------|
-| Balanced | $0.375361 | — | +108% |
-| Aggressive | $0.781952 | -108% | — |
-| **Cost-Aware** | **$0.176365** | **+53%** | **+77%** |
+| Balanced | $0.375361 | - | 52% cheaper |
+| Aggressive | $0.781952 | 108% dearer | - |
+| Cost-Aware | $0.737902 | 97% dearer | 5.63% cheaper |
 
-### Key Findings
+### What the numbers say
 
-1. **Cost-aware beats balanced by 53%**: Switches to cheaper models when savings justify the rebuild cost
-2. **Cost-aware beats aggressive by 77%**: Avoids expensive cache rebuilds when savings don't justify the cost
-3. **Wins in all 6 test sessions**: Consistently makes better decisions than both baselines
-4. **Handles Haiku cliff correctly**: Accounts for 5× price increase above 100k tokens
+1. **Against `aggressive`, cost-aware saves 5.63% ($0.044 over 18 turns).** The whole saving comes from two sessions (mt-01 and mt-02) where a routine task is followed by a mechanical turn and the session moves from Sonnet to Haiku. In the other four sessions cost-aware and aggressive cost the same.
+2. **Against `balanced`, cost-aware is 97% dearer in total.** Two sessions (mt-03 and mt-06) escalate to Opus under both `aggressive` and `cost-aware` because the classifier calls them complex. `balanced` stays on Sonnet there because it moves to Opus only on a Turn-1 risk action. That is a cost of routing complex work to Opus, not an inefficiency. On the four sessions that do not escalate, cost-aware costs $0.131970 against $0.187956 for `balanced` (30% cheaper) and $0.176020 for `aggressive` (25% cheaper).
+3. **Once it is safe, the strategy saves little.** An earlier draft reported 53% against `balanced` and 77% against `aggressive`. Those figures came from a rule that never escalated, so it ran complex sessions on Sonnet. They are withdrawn.
+
+### What the numbers do not show
+
+- **No quality measure.** Dollars only. A Haiku turn that should have been Sonnet counts as a saving.
+- **Canned classifier answers.** Each turn's tier is a hand-written `simulated_haiku_json`. The numbers say nothing about the real classifier's accuracy.
+- **Small and hand-built.** 6 sessions of 3 turns each, and 2 of them produce the whole saving.
+- **Remaining turns are guesses.** The function's guesses (above), not the real count, drive every downward decision.
+- **No thinking blocks** in the simulated sessions, so the thinking-history hold never fires. Real sessions with thinking history would see fewer downward moves and less saving.
+
+## Safety Rules
+
+- **User pins and manual model selection**: honored first, as for other strategies.
+- **Upward moves**: never cost-gated. Risk actions and cross-service scope reach Opus as under `aggressive`.
+- **Thinking history**: blocks a cross-model switch in both directions (unless `allowCrossModelThinkingSwitch`).
+- **Opus hold**: once on Opus the session stays there until `/clear`.
+- **Haiku context ceiling**: Haiku is blocked above 100k tokens (classifier-side rule, unchanged).
 
 ## Usage
 
@@ -121,11 +121,11 @@ Add to your managed settings config:
 
 ### Assumptions
 
-1. **70% cache read rate**: Based on typical multi-turn conversations after warmup
-2. **Expected output tokens**: Historical averages by tier
-3. **Remaining turns heuristic**: Simple estimator (complex=5, routine=3, mechanical=1)
+1. **70% cache read rate**: a fixed assumption for every non-switch turn, not measured. It sets the stay-versus-switch turn cost
+2. **Expected output tokens**: fixed per-tier guesses, applied to both the stay and the switch side
+3. **Remaining turns**: a guess from the candidate tier (complex=5, routine=3, mechanical=1, halved above 50k context)
 4. **5-minute cache TTL**: Standard Anthropic prompt cache behavior
-5. **No mixed cache states**: Assumes cache is fully warm or fully cold
+5. **Cache rebuild model**: a model switch writes the whole context once at the new model's cache-write rate. The first turn pays full input price. No partial cache hits, no cache expiry
 
 ### Caveats
 
@@ -158,9 +158,10 @@ Potential enhancements for v0.4+:
 ### File Structure
 
 - `plugins/model-router/hooks/pricing.ts`: Centralized pricing module
-- `plugins/model-router/hooks/register.ts`: Strategy implementation
+- `plugins/model-router/hooks/cost-aware.ts`: The pure decision function (shared by the hook and the simulator)
+- `plugins/model-router/hooks/register.ts`: Strategy wiring
 - `plugins/model-router/hooks/rubric.ts`: RouterStrategy type definition
-- `evals/compare-strategies.mjs`: Multi-turn evaluation script
+- `evals/compare-strategies.mjs`: Multi-turn evaluation script (calls the decision function)
 - `evals/dataset-multiturn.jsonl`: Multi-turn test fixtures
 
 ### Testing

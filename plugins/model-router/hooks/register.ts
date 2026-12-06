@@ -4,7 +4,7 @@ import type { ClassifierJudgment, EffortLevel, RouterMode, RouterStrategy, Tier 
 // @ts-expect-error Node native TypeScript requires explicit .ts extensions
 import { createInitialState, maxTier, resetRouteState } from './state.ts';
 // @ts-expect-error Node native TypeScript requires explicit .ts extensions
-import { estimateSwitchCost, estimateTurnCost } from './pricing.ts';
+import { decideCostAwareTier } from './cost-aware.ts';
 import {
   CONTEXT_NUDGE_TOKENS,
   CONTEXT_NUDGE_TURNS,
@@ -629,66 +629,16 @@ export function register(on: any, options?: RegisterOptions): void {
           ? 'tier_escalated'
           : 'classified';
     } else {
-      // Cost-aware: switch only if expected savings exceed rebuild cost
-      const currentTier = prevTier ?? 'routine'; // Default to routine if no tier set
-      const currentModel = MODEL_BY_TIER[currentTier];
-      const candidateModel = MODEL_BY_TIER[candidate];
-
-      if (currentModel === candidateModel) {
-        // No switch needed
-        finalTier = currentTier;
-        costReason = 'same_tier';
-      } else {
-        // Estimate expected output tokens based on tier
-        const expectedOutputByTier: Record<Tier, number> = {
-          mechanical: 260,
-          routine: 900,
-          complex: 1850,
-        };
-        const expectedOutput = expectedOutputByTier[candidate];
-
-        // Estimate expected remaining turns (simple heuristic)
-        const baseRemainingTurns = candidate === 'complex' ? 5 : candidate === 'routine' ? 3 : 1;
-        const contextAdjustment = state.totalContextTokens > 50_000 ? 0.5 : 1;
-        const expectedRemainingTurns = Math.max(1, Math.round(baseRemainingTurns * contextAdjustment));
-
-        const contextTokens = state.totalContextTokens || 4000;
-
-        // Calculate switch cost (cache rebuild on new model)
-        const switchCost = estimateSwitchCost(currentModel, candidateModel, contextTokens);
-
-        if (switchCost === null) {
-          // Can't price, fall back to classifier tier
-          finalTier = candidate;
-          costReason = 'pricing_unavailable';
-        } else {
-          // Calculate cost of staying on current model for remaining turns
-          const stayCost = estimateTurnCost(currentModel, contextTokens, expectedOutput);
-          const switchTurnCost = estimateTurnCost(candidateModel, contextTokens, expectedOutput);
-
-          if (stayCost === null || switchTurnCost === null) {
-            finalTier = candidate;
-            costReason = 'pricing_unavailable';
-          } else {
-            // Total cost if we stay: remaining turns on current model
-            const totalStayCost = stayCost * expectedRemainingTurns;
-
-            // Total cost if we switch: rebuild + remaining turns on new model
-            const totalSwitchCost = switchCost + (switchTurnCost * expectedRemainingTurns);
-
-            const savings = totalStayCost - totalSwitchCost;
-
-            // Switch only if savings exceed a small threshold (avoid churn for tiny savings)
-            const savingsThresholdUsd = 0.0001; // $0.0001 = 0.01 cents
-            const shouldSwitch = savings > savingsThresholdUsd;
-            
-            finalTier = shouldSwitch ? candidate : currentTier;
-            costReason = shouldSwitch
-              ? `expected_savings_${(savings * 1000000).toFixed(0)}u_over_${expectedRemainingTurns}t`
-              : `switch_too_expensive_deficit_${(Math.abs(savings) * 1000000).toFixed(0)}u`;
-          }
-        }
-      }
+      // Cost-aware: escalate like aggressive; only downward moves are cost-gated.
+      const decision = decideCostAwareTier({
+        previous: prevTier,
+        candidate,
+        hasThinkingHistory: state.hasThinkingHistory,
+        allowCrossModelSwitch: allowCrossModelThinkingSwitch,
+        contextTokens: state.totalContextTokens,
+      });
+      finalTier = decision.tier;
+      costReason = decision.reason;
     }
 
     state.tier = finalTier;

@@ -27,7 +27,7 @@ const __dirname = path.dirname(__filename);
 
 export const SEC_DEFAULT_PLUGIN = "cc-plugin-sec-default@builtin";
 export const VALID_ROUTER_MODES = new Set(["off", "shadow", "live"]);
-export const VALID_ROUTER_STRATEGIES = new Set(["subagents-only", "balanced", "aggressive"]);
+export const VALID_ROUTER_STRATEGIES = new Set(["subagents-only", "balanced", "aggressive", "cost-aware"]);
 export const SEMVER_TAG_RE = /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 export const FORBIDDEN_PROD_REFS = new Set(["main", "master", "head", "latest"]);
 
@@ -159,7 +159,7 @@ export function lintConfig(config, rawGroupName, { deployOwner } = {}) {
       (typeof strategy !== "string" || !VALID_ROUTER_STRATEGIES.has(strategy))
     ) {
       errors.push(
-        `[Rule 3][${groupName}] Enabled router plugin "${pluginId}" options.strategy must be in ["subagents-only", "balanced", "aggressive"] (found ${JSON.stringify(strategy)}).`
+        `[Rule 3][${groupName}] Enabled router plugin "${pluginId}" options.strategy must be in ["subagents-only", "balanced", "aggressive", "cost-aware"] (found ${JSON.stringify(strategy)}).`
       );
     }
 
@@ -210,7 +210,7 @@ export function lintConfig(config, rawGroupName, { deployOwner } = {}) {
           (typeof strategy !== "string" || !VALID_ROUTER_STRATEGIES.has(strategy))
         ) {
           errors.push(
-            `[Rule 3][${groupName}] pluginConfigs["${pluginId}"].options.strategy must be in ["subagents-only", "balanced", "aggressive"] (found ${JSON.stringify(strategy)}).`
+            `[Rule 3][${groupName}] pluginConfigs["${pluginId}"].options.strategy must be in ["subagents-only", "balanced", "aggressive", "cost-aware"] (found ${JSON.stringify(strategy)}).`
           );
         }
       }

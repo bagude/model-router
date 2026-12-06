@@ -13,8 +13,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  buildClassifierPayload,
   evaluateJudgment,
+  isShortApproval,
   parseClassifierJson,
 } from '../plugins/model-router/hooks/policy.ts';
 import { MODEL_BY_TIER, TIER_RANK } from '../plugins/model-router/hooks/rubric.ts';
@@ -25,6 +25,7 @@ import {
   ROUTE_MODELS,
   PRICE_SNAPSHOT,
 } from './pricing.mjs';
+import { decideCostAwareTier } from '../plugins/model-router/hooks/cost-aware.ts';
 import { maxTier } from '../plugins/model-router/hooks/state.ts';
 
 function loadMultiTurnDataset(filePath) {
@@ -52,6 +53,43 @@ function loadMultiTurnDataset(filePath) {
   return sessions;
 }
 
+function outputFor(tier) {
+  return tier === 'complex' ? 1850 : tier === 'routine' ? 900 : 260;
+}
+
+function candidateTier(turn, contextTokens) {
+  return evaluateJudgment(parseClassifierJson(turn.simulated_haiku_json), {
+    lastInputTokens: contextTokens,
+    totalContextTokens: contextTokens,
+    allowMediumHaiku: turn.turn === 1,
+    charCount: turn.prompt.length,
+    rawText: turn.prompt,
+    sanitized: { clipped: turn.prompt, charCount: turn.prompt.length, hasCodeBlock: false, wasTruncated: false },
+  });
+}
+
+// The aggressive and cost-aware handlers skip the classifier and keep the current
+// tier when the session is already on Opus or the prompt is a short approval.
+function holdsCurrentTier(turn, currentTier) {
+  return currentTier !== null && (currentTier === 'complex' || isShortApproval(turn.prompt));
+}
+
+// Cost of one turn. A model switch pays a cache rebuild; turn 1 pays full input.
+function turnCostUsd(lastModel, model, contextTokens, outputTokens) {
+  if (lastModel === null) {
+    return tokenCostUsd(model, { input: contextTokens, output: outputTokens }) || 0;
+  }
+  if (lastModel !== model) {
+    return (estimateSwitchCost(lastModel, model, contextTokens) || 0) +
+      (tokenCostUsd(model, {
+        input: Math.round(contextTokens * 0.3),
+        cacheRead: Math.round(contextTokens * 0.7),
+        output: outputTokens,
+      }) || 0);
+  }
+  return estimateTurnCost(model, contextTokens, outputTokens) || 0;
+}
+
 function simulateBalanced(turns) {
   // Balanced: Never switches main-thread model (stays on Sonnet),
   // only escalates to Opus on Turn 1 for risk_action
@@ -65,7 +103,7 @@ function simulateBalanced(turns) {
     const contextTokens = Number(turn.context_tokens || 4000);
 
     // Balanced only escalates to Opus on Turn 1 for risk_action
-    if (turn.turn === 1 && judgment?.risk_action !== 'none') {
+    if (turn.turn === 1 && judgment !== null && judgment.risk_action !== 'none') {
       currentTier = 'complex';
     }
 
@@ -95,51 +133,19 @@ function simulateBalanced(turns) {
 }
 
 function simulateAggressive(turns) {
-  // Aggressive: Monotonic upward ratchet, switches aggressively
+  // Aggressive: monotonic upward ratchet, switches aggressively
   const decisions = [];
   let currentTier = null;
   let totalCost = 0;
   let lastModel = null;
 
   for (const turn of turns) {
-    const judgment = parseClassifierJson(turn.simulated_haiku_json);
     const contextTokens = Number(turn.context_tokens || 4000);
-    
-    const candidate = evaluateJudgment(judgment, {
-      lastInputTokens: contextTokens,
-      totalContextTokens: contextTokens,
-      allowMediumHaiku: turn.turn === 1,
-      charCount: turn.prompt.length,
-      rawText: turn.prompt,
-      sanitized: { clipped: turn.prompt, charCount: turn.prompt.length, hasCodeBlock: false, wasTruncated: false },
-    });
-
-    const nextTier = maxTier(currentTier, candidate);
+    const nextTier = holdsCurrentTier(turn, currentTier)
+      ? currentTier
+      : maxTier(currentTier, candidateTier(turn, contextTokens));
     const nextModel = MODEL_BY_TIER[nextTier];
-
-    // Calculate cost
-    const outputTokens = nextTier === 'complex' ? 1850 : nextTier === 'routine' ? 900 : 260;
-
-    if (lastModel !== nextModel && lastModel !== null) {
-      // Model switch: pay cache rebuild cost
-      const switchCost = estimateSwitchCost(lastModel, nextModel, contextTokens);
-      totalCost += switchCost || 0;
-      
-      // Then pay for the turn with fresh cache
-      const turnCost = tokenCostUsd(nextModel, {
-        input: Math.round(contextTokens * 0.3),
-        cacheRead: Math.round(contextTokens * 0.7),
-        output: outputTokens,
-      });
-      totalCost += turnCost || 0;
-    } else {
-      // No switch: normal turn cost
-      const cost = turn.turn === 1
-        ? tokenCostUsd(nextModel, { input: contextTokens, output: outputTokens })
-        : estimateTurnCost(nextModel, contextTokens, outputTokens);
-      totalCost += cost || 0;
-    }
-
+    totalCost += turnCostUsd(lastModel, nextModel, contextTokens, outputFor(nextTier));
     currentTier = nextTier;
     lastModel = nextModel;
     decisions.push({ turn: turn.turn, tier: nextTier, model: nextModel, contextTokens });
@@ -149,85 +155,39 @@ function simulateAggressive(turns) {
 }
 
 function simulateCostAware(turns) {
-  // Cost-aware: Switches only when expected savings exceed rebuild cost
+  // Cost-aware: the shipped decision function (hooks/cost-aware.ts) decides every
+  // turn. Simulated sessions carry no thinking blocks, so the thinking gate is open
+  // only in the sense that hasThinkingHistory is false.
   const decisions = [];
-  let currentTier = 'routine'; // Default to routine
+  let currentTier = null;
   let totalCost = 0;
-  let lastModel = MODEL_BY_TIER[currentTier];
+  let lastModel = null;
 
   for (const turn of turns) {
-    const judgment = parseClassifierJson(turn.simulated_haiku_json);
     const contextTokens = Number(turn.context_tokens || 4000);
-    
-    const candidate = evaluateJudgment(judgment, {
-      lastInputTokens: contextTokens,
-      totalContextTokens: contextTokens,
-      allowMediumHaiku: turn.turn === 1,
-      charCount: turn.prompt.length,
-      rawText: turn.prompt,
-      sanitized: { clipped: turn.prompt, charCount: turn.prompt.length, hasCodeBlock: false, wasTruncated: false },
-    });
-
-    // Cost-aware decision logic
-    const candidateModel = MODEL_BY_TIER[candidate];
-    let shouldSwitch = false;
-
-    if (lastModel === candidateModel) {
-      shouldSwitch = false;
+    let finalTier;
+    if (holdsCurrentTier(turn, currentTier)) {
+      finalTier = currentTier;
     } else {
-      // Estimate remaining turns in session (simple heuristic)
-      const remainingTurns = Math.max(1, turns.length - turn.turn);
-      const expectedOutput = candidate === 'complex' ? 1850 : candidate === 'routine' ? 900 : 260;
-
-      const switchCost = estimateSwitchCost(lastModel, candidateModel, contextTokens);
-      const stayCost = estimateTurnCost(lastModel, contextTokens, expectedOutput);
-      const switchTurnCost = estimateTurnCost(candidateModel, contextTokens, expectedOutput);
-
-      if (switchCost !== null && stayCost !== null && switchTurnCost !== null) {
-        const totalStayCost = stayCost * remainingTurns;
-        const totalSwitchCost = switchCost + (switchTurnCost * remainingTurns);
-        const savings = totalStayCost - totalSwitchCost;
-        shouldSwitch = savings > 0.0001; // $0.0001 threshold
-      } else {
-        // Can't price, default to classifier
-        shouldSwitch = true;
-      }
+      finalTier = decideCostAwareTier({
+        previous: currentTier,
+        candidate: candidateTier(turn, contextTokens),
+        hasThinkingHistory: false,
+        allowCrossModelSwitch: false,
+        contextTokens,
+      }).tier;
     }
-
-    const finalTier = shouldSwitch ? candidate : currentTier;
     const finalModel = MODEL_BY_TIER[finalTier];
-    const outputTokens = finalTier === 'complex' ? 1850 : finalTier === 'routine' ? 900 : 260;
-
-    // Calculate cost
-    if (lastModel !== finalModel && turn.turn > 1) {
-      // Model switch: pay cache rebuild cost
-      const switchCost = estimateSwitchCost(lastModel, finalModel, contextTokens);
-      totalCost += switchCost || 0;
-      
-      // Then pay for the turn
-      const turnCost = tokenCostUsd(finalModel, {
-        input: Math.round(contextTokens * 0.3),
-        cacheRead: Math.round(contextTokens * 0.7),
-        output: outputTokens,
-      });
-      totalCost += turnCost || 0;
-    } else {
-      // No switch: normal turn cost
-      const cost = turn.turn === 1
-        ? tokenCostUsd(finalModel, { input: contextTokens, output: outputTokens })
-        : estimateTurnCost(finalModel, contextTokens, outputTokens);
-      totalCost += cost || 0;
-    }
-
-    currentTier = finalTier;
-    lastModel = finalModel;
+    totalCost += turnCostUsd(lastModel, finalModel, contextTokens, outputFor(finalTier));
     decisions.push({
       turn: turn.turn,
       tier: finalTier,
       model: finalModel,
       contextTokens,
-      switched: shouldSwitch && turn.turn > 1,
+      switched: lastModel !== null && lastModel !== finalModel,
     });
+    currentTier = finalTier;
+    lastModel = finalModel;
   }
 
   return { decisions, totalCost };
@@ -298,7 +258,11 @@ function main() {
   console.log('  - Cache rebuild triggers on model switch');
   console.log('  - Expected output tokens: mechanical=260, routine=900, complex=1850');
   console.log('  - Haiku pricing cliff at 100k tokens');
-  console.log('  - Cost-aware uses remaining turns heuristic for decision');
+  console.log("  - Cost-aware calls the shipped decideCostAwareTier() (hooks/cost-aware.ts); only downward moves are cost-gated");
+  console.log("  - Remaining turns are that function's guesses (mechanical=1, routine=3, complex=5, halved above 50k context), not the real count");
+  console.log("  - No quality measure: dollars only. Balanced moves to Opus only on a Turn-1 risk_action, so it is cheaper partly because it under-routes");
+  console.log("  - No thinking blocks in simulated sessions, so the thinking-history hold never fires");
+  console.log("  - Classifier output is the hand-written simulated_haiku_json per turn; 6 sessions, 18 turns");
 }
 
 main();

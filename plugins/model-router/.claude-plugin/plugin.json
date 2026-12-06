@@ -25,7 +25,7 @@
     "strategy": {
       "type": "string",
       "title": "Routing Strategy",
-      "description": "Routing preset: balanced (default: cache-safe main-thread effort routing + risk Opus + subagents + context nudges), subagents-only (zero main-thread overhead), or aggressive (adds Turn-1/post-clear Haiku main-thread routing under 100k context).",
+      "description": "Routing preset: balanced (default: cache-safe main-thread effort routing + risk Opus + subagents + context nudges), subagents-only (zero main-thread overhead), aggressive (adds Turn-1/post-clear Haiku main-thread routing under 100k context), or cost-aware (like aggressive for upward moves, never cost-gated; a downward move happens only when the saving over the expected remaining turns beats the cache rebuild, and never after thinking blocks).",
       "sensitive": false
     },
     "allowCrossModelThinkingSwitch": {

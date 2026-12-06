@@ -266,7 +266,7 @@ describe("lint.mjs security & governance rules", () => {
     });
     assert.ok(lintConfig(invalidStrategy, "prod-rollout").errors.some((e) => e.includes("[Rule 3]")));
 
-    for (const validStrategy of ["subagents-only", "balanced", "aggressive"]) {
+    for (const validStrategy of ["subagents-only", "balanced", "aggressive", "cost-aware"]) {
       const cfg = makeValidConfig({
         pluginConfigs: {
           "model-router@model-router-prod": { options: { strategy: validStrategy } },
