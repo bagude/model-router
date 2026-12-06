@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { computeTelemetrySummary } from '../../../evals/telemetry-export.mjs';
 
 import {
   HAIKU_STRUGGLE_STEP_THRESHOLD,
@@ -553,5 +554,31 @@ describe('telemetry zero-prompt sanitization', () => {
     assert.equal(buffered.length, 1);
     assert.equal(buffered[0].sessionHash, 'deadbeef1234');
     clearBufferedMetrics();
+  });
+});
+
+describe('telemetry report worker cohorts', () => {
+  it('does not count shadow worker candidates as applied routes', () => {
+    const report = computeTelemetrySummary([
+      { eventType: 'subagent_route', modelRequested: 'sonnet', mode: 'live' },
+      { eventType: 'subagent_shadow_decision', candidateModel: 'haiku', mode: 'shadow' },
+      {
+        event: 'model_router_subagent_shadow_decision',
+        candidate_model: 'opus',
+        mode: 'shadow',
+      },
+      {
+        eventType: 'subagent_shadow_decision',
+        modelRequested: 'opus',
+        reason: 'explicit_model',
+        mode: 'shadow',
+      },
+    ]);
+    assert.equal(report.totalSubagentCalls, 1);
+    assert.deepEqual(report.subagentTierCounts, { haiku: 0, sonnet: 1, opus: 0 });
+    assert.equal(report.subagentPreservedExplicit, 0);
+    assert.equal(report.shadowWorkerDecisions, 3);
+    assert.deepEqual(report.shadowWorkerCandidates, { haiku: 1, sonnet: 0, opus: 1 });
+    assert.equal(report.shadowWorkerPreservedExplicit, 1);
   });
 });

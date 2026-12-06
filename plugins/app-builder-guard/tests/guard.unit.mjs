@@ -28,6 +28,7 @@ import {
 import {
   createCheckpoint,
   listCheckpoints,
+  previewCheckpoint,
   restoreCheckpoint,
 } from '../hooks/scripts/checkpoint.mjs';
 
@@ -403,8 +404,100 @@ describe('app-builder-guard session-start.mjs layered config & checkpoint.mjs sn
       assert.equal(restored.restored, true);
       const restoredContent = await fs.readFile(path.join(repo, 'app.txt'), 'utf8');
       assert.equal(restoredContent.trim(), 'version-2-working');
+      assert.equal(execFileSync('git', ['status', '--short'], {
+        cwd: repo, encoding: 'utf8',
+      }), ' M app.txt\n');
     } finally {
       await fs.rm(repo, { recursive: true, force: true });
     }
   });
+
+  test('checkpoint restores staged and working versions separately and previews all removals', async () => {
+    const repo = await makeTempDir('abg-cp-staged-');
+    const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    const put = (name, content) => fs.writeFile(path.join(repo, name), content);
+    const read = (name) => fs.readFile(path.join(repo, name), 'utf8');
+    try {
+      git('init');
+      git('config', 'user.name', 'Test');
+      git('config', 'user.email', 'test@example.com');
+      await put('app.txt', 'committed');
+      await put('.gitignore', '*.ignore\n');
+      git('add', '--', '.gitignore', 'app.txt');
+      git('commit', '-m', 'initial');
+      const clean = await createCheckpoint(repo);
+      assert.equal(clean.created, true, 'clean repositories need a pre-edit checkpoint');
+      assert.equal((await createCheckpoint(repo)).reason, 'unchanged_since_last_checkpoint');
+
+      await put('app.txt', 'staged');
+      git('add', '--', 'app.txt');
+      await put('app.txt', 'working');
+      await put('draft.txt', 'pre-existing untracked');
+      const mixed = await createCheckpoint(repo);
+      assert.equal(mixed.created, true);
+      await put('app.txt', 'changed');
+      git('add', '--', 'app.txt');
+      await put('build.ignore', 'ignored and untouched');
+      await put('new.txt', 'later untracked');
+      await put('later-staged.txt', 'later staged');
+      git('add', '--', 'later-staged.txt');
+
+      const preview = previewCheckpoint(repo, mixed.ref);
+      assert.equal(preview.ready, true);
+      assert.deepEqual(preview.removalPaths, ['later-staged.txt', 'new.txt']);
+      assert.equal(restoreCheckpoint(repo, mixed.ref).reason, 'confirm_removed_paths');
+      assert.equal(await read('app.txt'), 'changed');
+      await put('another-new.txt', 'changed after preview');
+      assert.equal(restoreCheckpoint(repo, mixed.ref, { removalToken: preview.removalToken }).reason, 'confirm_removed_paths');
+      assert.equal(await read('another-new.txt'), 'changed after preview');
+
+      const reviewed = previewCheckpoint(repo, mixed.ref);
+      const restored = restoreCheckpoint(repo, mixed.ref, { removalToken: reviewed.removalToken });
+      assert.equal(restored.restored, true);
+      assert.deepEqual(restored.removedPaths, ['another-new.txt', 'later-staged.txt', 'new.txt']);
+      assert.equal(git('show', ':app.txt'), 'staged');
+      assert.equal(await read('app.txt'), 'working');
+      assert.equal(await read('draft.txt'), 'pre-existing untracked');
+      assert.equal(await read('build.ignore'), 'ignored and untouched');
+      await assert.rejects(read('new.txt'), { code: 'ENOENT' });
+      assert.equal(git('status', '--short'), 'MM app.txt\n?? draft.txt\n');
+    } finally {
+      await fs.rm(repo, { recursive: true, force: true });
+    }
+  });
+
+  test('checkpoint refuses another HEAD and restores older checkpoints without touching staging', async () => {
+    const repo = await makeTempDir('abg-cp-legacy-');
+    const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    const put = (name, content) => fs.writeFile(path.join(repo, name), content);
+    const read = (name) => fs.readFile(path.join(repo, name), 'utf8');
+    try {
+      git('init');
+      git('config', 'user.name', 'Test');
+      git('config', 'user.email', 'test@example.com');
+      await put('app.txt', 'first version');
+      git('add', '--', 'app.txt');
+      git('commit', '-m', 'initial');
+      const legacy = 'refs/app-builder-guard/checkpoints/cp-1';
+      git('update-ref', legacy, 'HEAD');
+      const modern = await createCheckpoint(repo);
+      await put('app.txt', 'second version');
+      git('add', '--', 'app.txt');
+      git('commit', '-m', 'second');
+      await put('app.txt', 'staged newer version');
+      git('add', '--', 'app.txt');
+      await put('new.txt', 'untracked');
+      assert.equal(previewCheckpoint(repo, modern.ref).reason, 'checkpoint_head_changed');
+      assert.equal(await read('app.txt'), 'staged newer version');
+
+      assert.equal(previewCheckpoint(repo, legacy).restoreStaging, false);
+      assert.equal(restoreCheckpoint(repo, legacy).restoredStaging, false);
+      assert.equal(git('show', ':app.txt'), 'staged newer version');
+      assert.equal(await read('app.txt'), 'first version');
+      assert.equal(await read('new.txt'), 'untracked');
+    } finally {
+      await fs.rm(repo, { recursive: true, force: true });
+    }
+  });
+
 });

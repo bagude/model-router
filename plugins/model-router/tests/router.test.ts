@@ -757,7 +757,7 @@ describe('model-router plugin integration scenarios', () => {
   // Windows), so keys are normalized to forward slashes.
   function fakeFs(on: any, seed: Record<string, string> = {}, opts: { interfereOnce?: string } = {}) {
     let interfere = opts.interfereOnce;
-    const norm = (p: string) => String(p).replace(/\\/g, '/');
+    const norm = (p: string) => String(p).replace(/\\/g, '/').replace(/^[a-z]:/i, '');
     const files = new Map<string, { text: string; version: number }>();
     const writes: Array<{ path: string; ifVersion: unknown }> = [];
     for (const [p, text] of Object.entries(seed)) {
@@ -794,7 +794,7 @@ describe('model-router plugin integration scenarios', () => {
     return { files, writes };
   }
 
-  const JSONL_PATH = 'C:/metrics/model-router-metrics.jsonl';
+  const JSONL_PATH = '/mock-metrics/model-router-metrics.jsonl';
 
   test(
     'Scenario 12: telemetry "jsonl" appends scrubbed lines to jsonlPath',
@@ -1170,6 +1170,65 @@ describe('model-router plugin integration scenarios', () => {
       expect(stepEvents[1].effort).toBe('high');
     }
   );
+
+  test(
+    'Shadow worker routing logs candidates without applying either event shape',
+    { options: { mode: 'shadow', strategy: 'subagents-only' } },
+    async ($: any, on: any) => {
+      const { metrics } = setupCommonStubs(on, { skipToolCall: true });
+      const toolEvents: any[] = [];
+      let classifierCalls = 0;
+      on('tool.call', (_$: any, e: any) => {
+        toolEvents.push(e);
+        return { result: 'ok' };
+      });
+      on('model.complete', () => {
+        classifierCalls++;
+        return { value: { isAnswered: true, text: JSON.stringify({
+          tier: 'routine', certainty: 'high', scope: 'local', risk_action: 'none',
+        }) } };
+      });
+
+      await $.tool.call({ tool: 'Agent', subagent_type: 'Explore' });
+      await $.tool.call({ tool: 'Agent', input: { prompt: 'Add pagination' } });
+      await $.tool.call({ tool: 'Agent', model: 'opus' });
+      await $.tool.call({ tool: 'Bash', command: 'echo ok' });
+
+      expect(toolEvents[0].model).toBe(undefined);
+      expect(toolEvents[1].input).toEqual({ prompt: 'Add pagination' });
+      expect(toolEvents[2].model).toBe('opus');
+      expect(classifierCalls).toBe(1);
+      const decisions = metrics.filter((m) => m.event === 'model_router_subagent_shadow_decision');
+      expect(decisions.map((m) => m.attributes.candidate_model)).toEqual(['haiku', 'sonnet', undefined]);
+      expect(decisions.map((m) => m.attributes.model_requested)).toEqual([undefined, undefined, 'opus']);
+      expect(decisions.map((m) => m.attributes.model_used)).toEqual([undefined, undefined, undefined]);
+      expect(metrics.some((m) => m.event === 'model_router_subagent_route')).toBe(false);
+    }
+  );
+
+  for (const options of [{ mode: 'off', telemetry: 'otel' }, { mode: 'shadow', telemetry: 'none' }] as const) {
+    test(
+      `Worker routing does not classify or emit when ${options.mode} is inactive`,
+      { options },
+      async ($: any, on: any) => {
+        const { metrics } = setupCommonStubs(on, { skipToolCall: true });
+        let calls = 0;
+        const models: unknown[] = [];
+        on('tool.call', (_$: any, e: any) => {
+          models.push(e.model);
+          return { result: 'ok' };
+        });
+        on('model.complete', () => {
+          calls++;
+          return { value: { isAnswered: false } };
+        });
+        await $.tool.call({ tool: 'Agent', prompt: 'Add pagination' });
+        expect(calls).toBe(0);
+        expect(models).toEqual([undefined]);
+        expect(metrics.some((m) => m.event.includes('subagent'))).toBe(false);
+      }
+    );
+  }
 
   test(
     'Scenario 21: totalContextTokens (input + cacheRead + cacheWrite >= 100k) blocks Haiku even when inputTokens is 4',

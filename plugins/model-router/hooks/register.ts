@@ -900,7 +900,12 @@ export function register(on: any, options?: RegisterOptions): void {
   });
 
   on('tool.call', async ($: any, e: any, next: any) => {
-    if (mode !== 'live' || (e?.tool !== 'Agent' && e?.name !== 'Agent')) {
+    const shadow = mode === 'shadow';
+    if (
+      mode === 'off' ||
+      (shadow && !sinks.useOtel && !sinks.useJsonl) ||
+      (e?.tool !== 'Agent' && e?.name !== 'Agent')
+    ) {
       return next(e);
     }
 
@@ -912,13 +917,18 @@ export function register(on: any, options?: RegisterOptions): void {
       hasNestedInput ? { ...e, input: { ...e.input, model } } : { ...e, model };
 
     const decision = decideSubagentRoute(toolParams);
+    const eventType = shadow ? 'subagent_shadow_decision' : 'subagent_route';
+    const proposedModel = (model: string) => shadow
+      ? { candidateModel: model }
+      : { modelRequested: model };
+    const forward = (model: string) => next(shadow ? e : withModel(model));
 
     if (decision.action === 'preserve') {
       await emit(
         $,
         sinks,
         buildSafeMetric({
-          eventType: 'subagent_route',
+          eventType,
           sessionHash: state.sessionHash,
           mode,
           strategy,
@@ -934,16 +944,16 @@ export function register(on: any, options?: RegisterOptions): void {
         $,
         sinks,
         buildSafeMetric({
-          eventType: 'subagent_route',
+          eventType,
           sessionHash: state.sessionHash,
           mode,
           strategy,
           tier: 'mechanical',
-          modelRequested: decision.model,
+          ...proposedModel(decision.model),
           reason: decision.reason,
         })
       );
-      return next(withModel(decision.model));
+      return forward(decision.model);
     }
 
     const subText = decision.promptText ?? '';
@@ -965,7 +975,7 @@ export function register(on: any, options?: RegisterOptions): void {
         $,
         sinks,
         buildSafeMetric({
-          eventType: 'subagent_route',
+          eventType,
           sessionHash: state.sessionHash,
           mode,
           strategy,
@@ -992,7 +1002,7 @@ export function register(on: any, options?: RegisterOptions): void {
       $,
       sinks,
       buildSafeMetric({
-        eventType: 'subagent_route',
+        eventType,
         sessionHash: state.sessionHash,
         mode,
         strategy,
@@ -1000,14 +1010,14 @@ export function register(on: any, options?: RegisterOptions): void {
         certainty: subJudgment?.certainty,
         scope: subJudgment?.scope,
         riskAction: subJudgment?.risk_action,
-        modelRequested: subModel,
+        ...proposedModel(subModel),
         classifierLatencyMs,
         promptCharLen: subSanitized.charCount,
         reason: subJudgment ? 'classified_subagent' : 'subagent_classifier_fallback',
       })
     );
 
-    return next(withModel(subModel));
+    return forward(subModel);
   });
 }
 

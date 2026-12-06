@@ -42,6 +42,8 @@ interface SessionState {
   dirtySourceFiles: Set<string>;
   verifiedSinceLastEdit: boolean;
   nudgedVerifyForCurrentDirty: boolean;
+  verificationEpoch: number;
+  editsInFlight: Set<symbol>;
 }
 
 function normalizeCommandName(raw?: unknown): string {
@@ -225,7 +227,14 @@ export function register(on: any, options?: AppBuilderGuardOptions): void {
     dirtySourceFiles: new Set<string>(),
     verifiedSinceLastEdit: false,
     nudgedVerifyForCurrentDirty: false,
+    verificationEpoch: 0,
+    editsInFlight: new Set(),
   };
+
+  function invalidateVerification(): void {
+    state.verificationEpoch += 1;
+    state.verifiedSinceLastEdit = false;
+  }
 
   function resetState(): void {
     state.loaded = false;
@@ -234,7 +243,8 @@ export function register(on: any, options?: AppBuilderGuardOptions): void {
     state.planDrafted = false;
     state.planApproved = false;
     state.dirtySourceFiles.clear();
-    state.verifiedSinceLastEdit = false;
+    invalidateVerification();
+    state.editsInFlight.clear();
     state.nudgedVerifyForCurrentDirty = false;
   }
 
@@ -375,20 +385,51 @@ export function register(on: any, options?: AppBuilderGuardOptions): void {
         if (denied) return denied;
       }
 
-      // Track dirty source files vs verification runs
       if (
         (toolName === 'Write' || toolName === 'Edit' || toolName === 'MultiEdit') &&
         isSourceCodeFile(filePath)
       ) {
         state.dirtySourceFiles.add(normalizePath(filePath));
-        state.verifiedSinceLastEdit = false;
+        invalidateVerification();
         state.nudgedVerifyForCurrentDirty = false;
-      } else if (isShellTool(toolName) && isVerifyBashCommand(command, state.bundle.deployContract)) {
-        state.verifiedSinceLastEdit = true;
-        await emitTelemetry($, useOtel, 'verify_command_observed', {
-          mode,
-          dirty_files: state.dirtySourceFiles.size,
-        });
+        const edit = Symbol();
+        state.editsInFlight.add(edit);
+        try {
+          return await next(e);
+        } finally {
+          if (state.editsInFlight.delete(edit)) invalidateVerification();
+        }
+      }
+
+      if (
+        state.dirtySourceFiles.size > 0 &&
+        isShellTool(toolName) &&
+        isVerifyBashCommand(command, state.bundle.deployContract)
+      ) {
+        invalidateVerification();
+        const epoch = state.verificationEpoch;
+        const startedDuringEdit = state.editsInFlight.size > 0;
+        const outcome = await next(e);
+        const result = outcome?.result;
+        // The built-in shell tool returns structured stdout only after a
+        // successful foreground run. Background acknowledgements are not results.
+        if (
+          !startedDuringEdit && epoch === state.verificationEpoch &&
+          state.editsInFlight.size === 0 && outcome?.deny === undefined &&
+          !outcome?.isError && result && typeof result === 'object' &&
+          typeof result.stdout === 'string' &&
+          !result.isError && !result.is_error && !result.interrupted &&
+          result.backgroundTaskId == null && result.timedOutAfterMs == null &&
+          !result.returnCodeInterpretation &&
+          (result.exitCode === undefined || result.exitCode === 0)
+        ) {
+          state.verifiedSinceLastEdit = true;
+          await emitTelemetry($, useOtel, 'verification_passed', {
+            mode,
+            dirty_files: state.dirtySourceFiles.size,
+          });
+        }
+        return outcome;
       }
     }
 
