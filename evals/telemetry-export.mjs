@@ -5,12 +5,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 
-// Reference pricing ($ per 1M tokens) for counterfactual cost estimation.
-const PRICING_PER_M = {
-  haiku: { input: 0.8, cacheRead: 0.08, cacheWrite: 1.0, output: 4.0 },
-  sonnet: { input: 3.0, cacheRead: 0.3, cacheWrite: 3.75, output: 15.0 },
-  opus: { input: 15.0, cacheRead: 1.5, cacheWrite: 18.75, output: 75.0 },
-};
+import { DEFAULT_CLASSIFIER_MODEL, PRICE_SNAPSHOT, ROUTE_MODELS, priceModelId, tokenCostUsd } from './pricing.mjs';
 
 // Default fallback list merged with FORBIDDEN_TELEMETRY_KEYS from telemetry.ts when present.
 const BASE_FORBIDDEN_KEYS = [
@@ -141,17 +136,6 @@ function percentile(values, p) {
   return sorted[idx];
 }
 
-function calcTokenCostUsd(model, inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens) {
-  const rates = PRICING_PER_M[model] ?? PRICING_PER_M.sonnet;
-  return (
-    (inputTokens * rates.input +
-      cacheReadTokens * rates.cacheRead +
-      cacheWriteTokens * rates.cacheWrite +
-      outputTokens * rates.output) /
-    1_000_000
-  );
-}
-
 export function computeTelemetrySummary(records) {
   const sessions = new Set();
   const tierCounts = { haiku: 0, sonnet: 0, opus: 0 };
@@ -175,6 +159,9 @@ export function computeTelemetrySummary(records) {
 
   let classifierLatencies = [];
   let classifierOverheadUsd = 0;
+  let unpricedClassifierCalls = 0;
+  let unpricedExecutionTurns = 0;
+  let ambiguousHaikuTurns = 0;
 
   let routedSpendUsd = 0;
   let baselineAllSonnetUsd = 0;
@@ -198,7 +185,10 @@ export function computeTelemetrySummary(records) {
       classifierLatencies.push(latencyMs);
       const clsIn = Number(rec.classifierInputTokens ?? rec.classifier_input_tokens ?? 550);
       const clsOut = Number(rec.classifierOutputTokens ?? rec.classifier_output_tokens ?? 45);
-      classifierOverheadUsd += calcTokenCostUsd('haiku', clsIn, 0, 0, clsOut);
+      const classifierModel = rec.classifierModel ?? rec.classifier_model ?? DEFAULT_CLASSIFIER_MODEL;
+      const cost = tokenCostUsd(classifierModel, { input: clsIn, output: clsOut });
+      if (cost === null) unpricedClassifierCalls++;
+      else classifierOverheadUsd += cost;
     }
 
     if (eventType === 'manual_override' || rec.manualOverride === true || rec.manual_override === true) {
@@ -261,10 +251,24 @@ export function computeTelemetrySummary(records) {
       totalCacheWriteTokens += cacheWriteTok;
       totalOutputTokens += outTok;
 
-      const m = modelKey ?? 'sonnet';
-      routedSpendUsd += calcTokenCostUsd(m, inTok, cacheReadTok, cacheWriteTok, outTok);
-      const sonnetCost = calcTokenCostUsd('sonnet', inTok, cacheReadTok, cacheWriteTok, outTok);
-      const opusCost = calcTokenCostUsd('opus', inTok, cacheReadTok, cacheWriteTok, outTok);
+      const model = rec.modelUsed ?? rec.model_used ?? rec.model ?? rec.selectedModel ??
+        rec.selected_model ?? rec.modelRequested ?? rec.model_requested ?? modelKey;
+      const totalPrompt = inTok + cacheReadTok + cacheWriteTok;
+      // A turn can sum many API requests. Without request-level usage, only
+      // a known single-request turn establishes that it crossed the price cliff.
+      const ambiguousHaiku = priceModelId(model) === ROUTE_MODELS.haiku &&
+        totalPrompt > 100_000 && steps !== 1;
+      if (ambiguousHaiku) ambiguousHaikuTurns++;
+      const tokens = {
+        input: inTok, cacheRead: cacheReadTok, cacheWrite: cacheWriteTok, output: outTok,
+        promptTokens: ambiguousHaiku ? 100_000 : totalPrompt,
+      };
+      const cost = tokenCostUsd(model, tokens);
+      if (cost === null) unpricedExecutionTurns++;
+      else routedSpendUsd += cost;
+
+      const sonnetCost = tokenCostUsd(ROUTE_MODELS.sonnet, tokens);
+      const opusCost = tokenCostUsd(ROUTE_MODELS.opus, tokens);
       baselineAllSonnetUsd += sonnetCost;
       baselineHalfSonnetOpusUsd += 0.5 * sonnetCost + 0.5 * opusCost;
     }
@@ -284,7 +288,8 @@ export function computeTelemetrySummary(records) {
     }
   }
 
-  const totalRoutedWithClassifierUsd = routedSpendUsd + classifierOverheadUsd;
+  const totalRoutedWithClassifierUsd = unpricedExecutionTurns || unpricedClassifierCalls
+    ? null : routedSpendUsd + classifierOverheadUsd;
   const totalInputPool = totalInputTokens + totalCacheReadTokens + totalCacheWriteTokens;
   const pct = (num, den) => (den > 0 ? (num / den) * 100 : 0);
 
@@ -327,18 +332,27 @@ export function computeTelemetrySummary(records) {
       median: percentile(classifierLatencies, 50),
       p95: percentile(classifierLatencies, 95),
     },
+    pricing: {
+      snapshot: PRICE_SNAPSHOT,
+      routeModels: ROUTE_MODELS,
+      defaultClassifierModel: DEFAULT_CLASSIFIER_MODEL,
+      unpricedExecutionTurns,
+      unpricedClassifierCalls,
+      ambiguousHaikuTurns,
+      assumptions: 'Main-turn execution and observed classifier calls only. Bare aliases use snapshot models; cache writes assume 5 minutes. Ambiguous multi-request Haiku turns use base rates. Not billed spend.',
+    },
     spendUsd: {
-      routedExecution: routedSpendUsd,
-      classifierOverhead: classifierOverheadUsd,
+      routedExecution: unpricedExecutionTurns ? null : routedSpendUsd,
+      classifierOverhead: unpricedClassifierCalls ? null : classifierOverheadUsd,
       routedNetTotal: totalRoutedWithClassifierUsd,
       baselineAllSonnet: baselineAllSonnetUsd,
       baselineHalfSonnetOpus: baselineHalfSonnetOpusUsd,
       netSavingsVsAllSonnetPct:
-        baselineAllSonnetUsd > 0
+        totalRoutedWithClassifierUsd === null ? null : baselineAllSonnetUsd > 0
           ? ((baselineAllSonnetUsd - totalRoutedWithClassifierUsd) / baselineAllSonnetUsd) * 100
           : 0,
       netSavingsVsHalfSonnetOpusPct:
-        baselineHalfSonnetOpusUsd > 0
+        totalRoutedWithClassifierUsd === null ? null : baselineHalfSonnetOpusUsd > 0
           ? ((baselineHalfSonnetOpusUsd - totalRoutedWithClassifierUsd) / baselineHalfSonnetOpusUsd) * 100
           : 0,
     },
@@ -361,6 +375,7 @@ export function generateDemoTelemetry() {
       model: 'claude-haiku-4-5',
       reason: 'classified',
       classifierLatencyMs: 145 + (i % 7) * 14,
+      classifierModel: 'claude-haiku-4-5',
       classifierInputTokens: 520,
       classifierOutputTokens: 42,
       inputTokens: 1400 + i * 35,
@@ -384,6 +399,7 @@ export function generateDemoTelemetry() {
       model: 'claude-sonnet-4-6',
       reason: i % 5 === 0 ? 'short_approval' : 'classified',
       classifierLatencyMs: i % 5 === 0 ? undefined : 165 + (i % 6) * 18,
+      classifierModel: 'claude-haiku-4-5',
       classifierInputTokens: i % 5 === 0 ? 0 : 580,
       classifierOutputTokens: i % 5 === 0 ? 0 : 48,
       inputTokens: 2900 + i * 50,
@@ -407,6 +423,7 @@ export function generateDemoTelemetry() {
       model: 'claude-opus-4-6',
       reason: i === 0 ? 'pinned' : 'classified',
       classifierLatencyMs: i === 0 ? undefined : 190 + i * 11,
+      classifierModel: 'claude-haiku-4-5',
       classifierInputTokens: i === 0 ? 0 : 610,
       classifierOutputTokens: i === 0 ? 0 : 52,
       inputTokens: 4100 + i * 120,
@@ -488,7 +505,8 @@ export function generateDemoTelemetry() {
 
 export function formatReport(summary, sourceLabel, recordCount) {
   const f1 = (n) => n.toFixed(1);
-  const f4 = (n) => `$${n.toFixed(4)}`;
+  const f4 = (n) => n === null ? 'unavailable' : `$${n.toFixed(4)}`;
+  const delta = (n) => n === null ? 'unavailable' : `${f1(n)}%`;
 
   const lines = [
     '========================================================================',
@@ -524,11 +542,18 @@ export function formatReport(summary, sourceLabel, recordCount) {
     `  Classifier latency p50: ${summary.classifierLatencyMs.median} ms (p95: ${summary.classifierLatencyMs.p95} ms, n=${summary.classifierLatencyMs.count})`,
     '',
     '--- Estimated Net Spend & Counterfactual Savings ---',
+    `  ${summary.pricing.snapshot}. ${summary.pricing.assumptions}`,
+    ...(summary.pricing.unpricedExecutionTurns || summary.pricing.unpricedClassifierCalls ? [
+      `  Missing prices: ${summary.pricing.unpricedExecutionTurns} execution turns, ${summary.pricing.unpricedClassifierCalls} classifier calls.`,
+    ] : []),
+    ...(summary.pricing.ambiguousHaikuTurns ? [
+      `  Haiku turns with unknown request boundaries: ${summary.pricing.ambiguousHaikuTurns}.`,
+    ] : []),
     `  Routed execution spend: ${f4(summary.spendUsd.routedExecution)}`,
-    `  Haiku classifier tax:   ${f4(summary.spendUsd.classifierOverhead)}`,
+    `  Classifier estimate:   ${f4(summary.spendUsd.classifierOverhead)}`,
     `  Net routed total:       ${f4(summary.spendUsd.routedNetTotal)}`,
-    `  vs All-Sonnet baseline: ${f4(summary.spendUsd.baselineAllSonnet)} (net delta: ${f1(summary.spendUsd.netSavingsVsAllSonnetPct)}%)`,
-    `  vs 50/50 Sonnet-Opus:   ${f4(summary.spendUsd.baselineHalfSonnetOpus)} (net savings: ${f1(summary.spendUsd.netSavingsVsHalfSonnetOpusPct)}%)`,
+    `  vs All-Sonnet baseline: ${f4(summary.spendUsd.baselineAllSonnet)} (net delta: ${delta(summary.spendUsd.netSavingsVsAllSonnetPct)})`,
+    `  vs 50/50 Sonnet-Opus:   ${f4(summary.spendUsd.baselineHalfSonnetOpus)} (net savings: ${delta(summary.spendUsd.netSavingsVsHalfSonnetOpusPct)})`,
     '========================================================================',
   ];
   return lines.join('\n');

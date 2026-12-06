@@ -8,6 +8,7 @@ import {
   evaluateJudgment,
   parseClassifierJson,
 } from '../plugins/model-router/hooks/policy.ts';
+import { DEFAULT_CLASSIFIER_MODEL, PRICE_SNAPSHOT, ROUTE_MODELS, tokenCostUsd } from './pricing.mjs';
 import { MODEL_BY_TIER, RUBRIC_PROMPT } from '../plugins/model-router/hooks/rubric.ts';
 
 const TIERS = ['mechanical', 'routine', 'complex'];
@@ -15,13 +16,6 @@ const TIERS = ['mechanical', 'routine', 'complex'];
 // CI gating thresholds
 const MAX_COMPLEX_TO_MECHANICAL_RATE = 0.01; // < 1%
 const MAX_COMPLEX_TO_ROUTINE_RATE = 0.05; // < 5%
-
-// Reference Anthropic API pricing ($ per 1M tokens)
-const PRICING_PER_M = {
-  haiku: { input: 0.8, cacheRead: 0.08, output: 4.0 },
-  sonnet: { input: 3.0, cacheRead: 0.3, output: 15.0 },
-  opus: { input: 15.0, cacheRead: 1.5, output: 75.0 },
-};
 
 // Realistic per-tier output token budgets for counterfactual spend modeling
 const EXPECTED_OUTPUT_TOKENS = {
@@ -39,7 +33,7 @@ function parseArgs(argv) {
     live: false,
     json: false,
     help: false,
-    liveModel: process.env.ORG_ROUTER_EVAL_MODEL || 'claude-haiku-4-5-20251001',
+    liveModel: process.env.ORG_ROUTER_EVAL_MODEL || DEFAULT_CLASSIFIER_MODEL,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -108,16 +102,11 @@ async function classifyLive(payload, model) {
 }
 
 function turnCostUsd(modelKey, contextTokens, outputTokens) {
-  const rates = PRICING_PER_M[modelKey];
-  // Assume 70% of prompt context hits prompt cache in multi-turn coding sessions, 30% fresh input.
-  const cachedTokens = Math.round(contextTokens * 0.7);
-  const uncachedTokens = contextTokens - cachedTokens;
-  return (
-    (uncachedTokens * rates.input +
-      cachedTokens * rates.cacheRead +
-      outputTokens * rates.output) /
-    1_000_000
-  );
+  // One modeled request, with 70% cache reads, 30% fresh input, and no writes.
+  const cacheRead = Math.round(contextTokens * 0.7);
+  return tokenCostUsd(ROUTE_MODELS[modelKey], {
+    input: contextTokens - cacheRead, cacheRead, output: outputTokens,
+  });
 }
 
 function formatConfusionMatrix(matrix) {
@@ -152,7 +141,10 @@ export async function runEval(opts) {
   const results = [];
 
   let routedExecutionUsd = 0;
-  let classifierOverheadUsd = 0;
+  const classifierModel = opts.live ? opts.liveModel : DEFAULT_CLASSIFIER_MODEL;
+  const classifierTaxPerTurn = tokenCostUsd(classifierModel, {
+    input: CLASSIFIER_INPUT_TOKENS, output: CLASSIFIER_OUTPUT_TOKENS,
+  });
   let allSonnetUsd = 0;
   let halfSonnetOpusUsd = 0;
 
@@ -219,10 +211,6 @@ export async function runEval(opts) {
     const routedModel = MODEL_BY_TIER[predictedTier];
 
     routedExecutionUsd += turnCostUsd(routedModel, ctxTokens, outTokens);
-    classifierOverheadUsd +=
-      (CLASSIFIER_INPUT_TOKENS * PRICING_PER_M.haiku.input +
-        CLASSIFIER_OUTPUT_TOKENS * PRICING_PER_M.haiku.output) /
-      1_000_000;
 
     const sonnetCost = turnCostUsd('sonnet', ctxTokens, outTokens);
     const opusCost = turnCostUsd('opus', ctxTokens, outTokens);
@@ -257,11 +245,12 @@ export async function runEval(opts) {
     adversarialFloorBlockedDowngrade === adversarialComplexTested;
   const passed = gate1Pass && gate2Pass && adversarialFloorPass;
 
-  const routedNetUsd = routedExecutionUsd + classifierOverheadUsd;
+  const classifierOverheadUsd = classifierTaxPerTurn === null ? null : total * classifierTaxPerTurn;
+  const routedNetUsd = classifierOverheadUsd === null ? null : routedExecutionUsd + classifierOverheadUsd;
   const savingsVsAllSonnetPct =
-    allSonnetUsd > 0 ? ((allSonnetUsd - routedNetUsd) / allSonnetUsd) * 100 : 0;
+    routedNetUsd === null ? null : allSonnetUsd > 0 ? ((allSonnetUsd - routedNetUsd) / allSonnetUsd) * 100 : 0;
   const savingsVsHalfSonnetOpusPct =
-    halfSonnetOpusUsd > 0
+    routedNetUsd === null ? null : halfSonnetOpusUsd > 0
       ? ((halfSonnetOpusUsd - routedNetUsd) / halfSonnetOpusUsd) * 100
       : 0;
 
@@ -274,11 +263,6 @@ export async function runEval(opts) {
     complex: { ctx: 14000, out: 1700 },
   };
   const FLEET_TURNS = 1000;
-  const classifierTaxPerTurn =
-    (CLASSIFIER_INPUT_TOKENS * PRICING_PER_M.haiku.input +
-      CLASSIFIER_OUTPUT_TOKENS * PRICING_PER_M.haiku.output) /
-    1_000_000;
-
   let fleetRoutedExecUsd = 0;
   let fleetAllSonnetUsd = 0;
   let fleetHalfSonnetOpusUsd = 0;
@@ -297,14 +281,14 @@ export async function runEval(opts) {
         turnsForExp * prob * turnCostUsd(MODEL_BY_TIER[predTier], prof.ctx, prof.out);
     }
   }
-  const fleetClassifierOverheadUsd = FLEET_TURNS * classifierTaxPerTurn;
-  const fleetRoutedNetUsd = fleetRoutedExecUsd + fleetClassifierOverheadUsd;
+  const fleetClassifierOverheadUsd = classifierTaxPerTurn === null ? null : FLEET_TURNS * classifierTaxPerTurn;
+  const fleetRoutedNetUsd = fleetClassifierOverheadUsd === null ? null : fleetRoutedExecUsd + fleetClassifierOverheadUsd;
   const fleetSavingsVsAllSonnetPct =
-    fleetAllSonnetUsd > 0
+    fleetRoutedNetUsd === null ? null : fleetAllSonnetUsd > 0
       ? ((fleetAllSonnetUsd - fleetRoutedNetUsd) / fleetAllSonnetUsd) * 100
       : 0;
   const fleetSavingsVsHalfSonnetOpusPct =
-    fleetHalfSonnetOpusUsd > 0
+    fleetRoutedNetUsd === null ? null : fleetHalfSonnetOpusUsd > 0
       ? ((fleetHalfSonnetOpusUsd - fleetRoutedNetUsd) / fleetHalfSonnetOpusUsd) * 100
       : 0;
 
@@ -328,6 +312,12 @@ export async function runEval(opts) {
       adversarialFloorBlockedDowngrade,
       adversarialFloorPass,
       passed,
+    },
+    pricing: {
+      snapshot: PRICE_SNAPSHOT,
+      routeModels: ROUTE_MODELS,
+      classifierModel,
+      assumptions: 'One execution request per row, 70% cache reads and no cache writes. Classifier tokens are estimated even in live mode. Not billed spend.',
     },
     costEstimateUsd: {
       routedExecution: routedExecutionUsd,
@@ -354,7 +344,8 @@ export async function runEval(opts) {
 
 function printReport(report) {
   const pct = (v) => `${(v * 100).toFixed(2)}%`;
-  const usd = (v) => `$${v.toFixed(4)}`;
+  const usd = (v, digits = 4) => v === null ? 'unavailable' : `$${v.toFixed(digits)}`;
+  const delta = (v) => v === null ? 'unavailable' : `${v.toFixed(1)}%`;
 
   console.log('========================================================================');
   console.log('  model-router Offline Routing Benchmark & CI Safety Gate Report');
@@ -385,26 +376,27 @@ function printReport(report) {
   );
   console.log('');
   console.log('--- Counterfactual Net Spend Estimate (Dataset Workload) ---');
+  console.log(`  ${report.pricing.snapshot}; classifier: ${report.pricing.classifierModel}. ${report.pricing.assumptions}`);
   console.log(`  Routed model spend:     ${usd(report.costEstimateUsd.routedExecution)}`);
-  console.log(`  Haiku classifier tax:   ${usd(report.costEstimateUsd.classifierOverhead)}`);
+  console.log(`  Estimated classifier:   ${usd(report.costEstimateUsd.classifierOverhead)}`);
   console.log(`  Net routed total:       ${usd(report.costEstimateUsd.routedNetTotal)}`);
   console.log(
-    `  vs All-Sonnet baseline: ${usd(report.costEstimateUsd.baselineAllSonnet)} (net delta: ${report.costEstimateUsd.netSavingsVsAllSonnetPct.toFixed(1)}%)`
+    `  vs All-Sonnet baseline: ${usd(report.costEstimateUsd.baselineAllSonnet)} (net delta: ${delta(report.costEstimateUsd.netSavingsVsAllSonnetPct)})`
   );
   console.log(
-    `  vs 50/50 Sonnet-Opus:   ${usd(report.costEstimateUsd.baselineHalfSonnetOpus)} (net delta: ${report.costEstimateUsd.netSavingsVsHalfSonnetOpusPct.toFixed(1)}%)`
+    `  vs 50/50 Sonnet-Opus:   ${usd(report.costEstimateUsd.baselineHalfSonnetOpus)} (net delta: ${delta(report.costEstimateUsd.netSavingsVsHalfSonnetOpusPct)})`
   );
   const fl = report.costEstimateUsd.projectedFleet1000Turns;
   console.log('');
   console.log('--- Projected Fleet Counterfactual (1,000 turns @ 45/42/13 mix) ---');
-  console.log(`  Routed model spend:     $${fl.routedExecution.toFixed(2)}`);
-  console.log(`  Haiku classifier tax:   $${fl.classifierOverhead.toFixed(2)}`);
-  console.log(`  Net routed total:       $${fl.routedNetTotal.toFixed(2)}`);
+  console.log(`  Routed model spend:     ${usd(fl.routedExecution, 2)}`);
+  console.log(`  Estimated classifier:   ${usd(fl.classifierOverhead, 2)}`);
+  console.log(`  Net routed total:       ${usd(fl.routedNetTotal, 2)}`);
   console.log(
-    `  vs All-Sonnet baseline: $${fl.baselineAllSonnet.toFixed(2)} (net delta: ${fl.netSavingsVsAllSonnetPct.toFixed(1)}%)`
+    `  vs All-Sonnet baseline: ${usd(fl.baselineAllSonnet, 2)} (net delta: ${delta(fl.netSavingsVsAllSonnetPct)})`
   );
   console.log(
-    `  vs 50/50 Sonnet-Opus:   $${fl.baselineHalfSonnetOpus.toFixed(2)} (net savings: ${fl.netSavingsVsHalfSonnetOpusPct.toFixed(1)}%)`
+    `  vs 50/50 Sonnet-Opus:   ${usd(fl.baselineHalfSonnetOpus, 2)} (net savings: ${delta(fl.netSavingsVsHalfSonnetOpusPct)})`
   );
 
   if (report.mismatches.length > 0) {
@@ -423,7 +415,7 @@ async function main() {
   if (opts.help) {
     console.log(
       'Usage: node evals/run-eval.mjs [--dataset <path.jsonl>] [--live] [--json]\n' +
-        'Runs the offline routing policy benchmark (or live Haiku eval with --live) and enforces CI safety gates.'
+        'Runs the offline routing policy benchmark (or live classifier eval with --live) and enforces CI safety gates.'
     );
     return;
   }

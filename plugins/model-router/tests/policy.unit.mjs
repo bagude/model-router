@@ -1,6 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeTelemetrySummary } from '../../../evals/telemetry-export.mjs';
+import { DEFAULT_CLASSIFIER_MODEL, ROUTE_MODELS, tokenCostUsd } from '../../../evals/pricing.mjs';
+import { runEval } from '../../../evals/run-eval.mjs';
+import { fileURLToPath } from 'node:url';
 
 import {
   HAIKU_STRUGGLE_STEP_THRESHOLD,
@@ -580,5 +583,61 @@ describe('telemetry report worker cohorts', () => {
     assert.equal(report.shadowWorkerDecisions, 3);
     assert.deepEqual(report.shadowWorkerCandidates, { haiku: 1, sonnet: 0, opus: 1 });
     assert.equal(report.shadowWorkerPreservedExplicit, 1);
+  });
+});
+
+describe('versioned API list-price estimates', () => {
+  const near = (actual, expected) => assert.ok(
+    typeof actual === 'number' && Math.abs(actual - expected) < 1e-10,
+    `expected ${expected}, got ${actual}`,
+  );
+
+  it('sets the documented model IDs and applies the Haiku cliff to all prompt tokens', () => {
+    assert.equal(DEFAULT_CLASSIFIER_MODEL, 'claude-haiku-5-5');
+    assert.deepEqual(ROUTE_MODELS, {
+      haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5',
+    });
+    const usage = { input: 10_000, cacheRead: 90_000, output: 10 };
+    near(tokenCostUsd(DEFAULT_CLASSIFIER_MODEL, usage), 0.001905);
+    near(tokenCostUsd(DEFAULT_CLASSIFIER_MODEL, { ...usage, cacheWrite: 1 }), 0.009525625);
+    near(tokenCostUsd('sonnet', { cacheRead: 1_000_000 }), 0.10);
+    near(tokenCostUsd('opus', { cacheRead: 1_000_000 }), 0.20);
+    near(tokenCostUsd('claude-haiku-4-5-20251001', { input: 1_000_000 }), 1);
+    assert.equal(tokenCostUsd('claude-haiku-future', usage), null);
+  });
+
+  it('uses actual model IDs over tier labels and exposes missing pricing', () => {
+    const legacy = {
+      eventType: 'turn_complete',
+      tier: 'mechanical',
+      modelUsed: 'claude-sonnet-4-6',
+      modelRequested: 'haiku',
+      inputTokens: 100_000,
+    };
+    near(computeTelemetrySummary([legacy]).spendUsd.routedExecution, 0.3);
+    const unknown = computeTelemetrySummary([{ ...legacy, modelUsed: 'claude-unknown' }]);
+    assert.equal(unknown.pricing.unpricedExecutionTurns, 1);
+    assert.equal(unknown.spendUsd.routedNetTotal, null);
+    assert.equal(unknown.spendUsd.netSavingsVsAllSonnetPct, null);
+  });
+
+  it('distinguishes a long Haiku request from an aggregate turn', () => {
+    const base = { eventType: 'turn_complete', modelUsed: 'haiku', cacheReadTokens: 100_001 };
+    const one = computeTelemetrySummary([{ ...base, turnSteps: 1 }]);
+    const multi = computeTelemetrySummary([{ ...base, turnSteps: 2 }]);
+    near(one.spendUsd.routedExecution, 0.00500005);
+    near(multi.spendUsd.routedExecution, 0.00100001);
+    assert.equal(one.pricing.ambiguousHaikuTurns, 0);
+    assert.equal(multi.pricing.ambiguousHaikuTurns, 1);
+  });
+
+  it('prices the offline classifier using the same snapshot without model calls', async () => {
+    const dataset = fileURLToPath(new URL('../../../evals/dataset.jsonl', import.meta.url));
+    const report = await runEval({ dataset, live: false });
+    assert.equal(report.pricing.classifierModel, DEFAULT_CLASSIFIER_MODEL);
+    assert.equal(report.gates.passed, true);
+    near(report.costEstimateUsd.classifierOverhead, report.total * tokenCostUsd(DEFAULT_CLASSIFIER_MODEL, {
+      input: 560, output: 48,
+    }));
   });
 });
