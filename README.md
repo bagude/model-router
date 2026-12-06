@@ -1,7 +1,7 @@
 # Claude Code Governance Suite (`bagude/model-router`)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Node.js >= 26](https://img.shields.io/badge/Node.js-%3E%3D26-339933.svg)](https://nodejs.org/)
+[![Node.js >= 22.6](https://img.shields.io/badge/Node.js-%3E%3D22.6-339933.svg)](https://nodejs.org/)
 [![Claude Code >= 2.1.324](https://img.shields.io/badge/Claude%20Code-%3E%3D2.1.324-C85A32.svg)](https://code.claude.com/)
 
 **Zero-infrastructure cost, context, and architecture governance for Claude Code — combining cache-safe effort modulation, subagent model routing, deferred MCP discovery, an opt-in Meta-MCP gateway (`mcp-hub`), a plug-and-play Company Golden-Path Enforcer (`golden-path`), and Enterprise config-as-code.**

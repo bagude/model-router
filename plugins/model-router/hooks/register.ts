@@ -1,7 +1,7 @@
-// @ts-expect-error Node 26 native TypeScript requires explicit .ts extensions
+// @ts-expect-error Node 22+ native TypeScript requires explicit .ts extensions
 import { EFFORT_BY_TIER, MODEL_BY_TIER, RUBRIC_PROMPT, TIER_RANK } from './rubric.ts';
 import type { ClassifierJudgment, EffortLevel, RouterMode, RouterStrategy } from './rubric.ts';
-// @ts-expect-error Node 26 native TypeScript requires explicit .ts extensions
+// @ts-expect-error Node 22+ native TypeScript requires explicit .ts extensions
 import { createInitialState, maxTier, resetRouteState } from './state.ts';
 import {
   CONTEXT_NUDGE_TOKENS,
@@ -18,9 +18,9 @@ import {
   isControlCommand,
   isShortApproval,
   parseClassifierJson,
-  // @ts-expect-error Node 26 native TypeScript requires explicit .ts extensions
+  // @ts-expect-error Node 22+ native TypeScript requires explicit .ts extensions
 } from './policy.ts';
-// @ts-expect-error Node 26 native TypeScript requires explicit .ts extensions
+// @ts-expect-error Node 22+ native TypeScript requires explicit .ts extensions
 import { appendLocalMetric, buildSafeMetric, toTelemetryLogPayload } from './telemetry.ts';
 import type { MetricSink, RouterMetricEvent } from './telemetry.ts';
 

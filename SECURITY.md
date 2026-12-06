@@ -26,7 +26,8 @@ This repository enforces five security invariants by design:
 
 | Version | Supported | Minimum Claude Code | Minimum Node.js |
 | :--- | :---: | :---: | :---: |
-| `0.1.x` | Yes | `2.1.324+` (tested on `2.1.333`) | `26.0.0+` |
+| `0.2.x` | Yes | `2.1.324+` (tested on `2.1.333`) | `22.6.0+` |
+| `0.1.x` | No | `2.1.324+` | `22.6.0+` |
 
 ## Reporting a Vulnerability
 

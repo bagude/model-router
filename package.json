@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Open-source Claude Code model routing plugin, Enterprise managed-settings config-as-code, offline benchmark suite, and live Phase 0 verification harness.",
   "engines": {
-    "node": ">=26.0.0"
+    "node": ">=22.6.0"
   },
   "scripts": {
     "test:unit": "node --test plugins/model-router/tests/policy.unit.mjs plugins/model-router/tests/session-start.unit.mjs plugins/mcp-hub/tests/mcp-hub.test.mjs plugins/golden-path/tests/packs.unit.mjs plugins/app-builder-guard/tests/guard.unit.mjs infra/managed-settings/managed-settings.test.mjs",
