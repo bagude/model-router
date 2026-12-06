@@ -73,7 +73,7 @@ claude --plugin-dir ./plugins/model-router \
 | `strategy` | `"subagents-only"` \| `"balanced"` \| `"aggressive"` | `"balanced"` | Selects main-thread vs. subagent routing behavior |
 | `allowCrossModelThinkingSwitch` | `true` \| `false` | `false` | Gates mid-session cross-model switches once thinking blocks appear (`aggressive` mode) |
 | `telemetry` | `"otel"` \| `"jsonl"` \| `"both"` \| `"none"` | `"otel"` | Metadata-only telemetry (`model_router_<event>` collector records or rotating JSONL); **never logs prompt text** |
-| `jsonlPath` | absolute path | plugin data dir | Local JSONL file for `jsonl` / `both`; rotated to `<path>.1` at ~3.5 MB |
+| `jsonlPath` | absolute path | plugin data dir | Local JSONL file for `jsonl` / `both`; keeps the latest whole records in one file up to 3.5 MB (Claude Code 2.1.333+) |
 
 ### Developer Controls & Context Hygiene
 - **Inline pins & overrides:** `#haiku`, `#sonnet`, `#opus`, `/model`, CLI `--model`, and `--resume` always win across every strategy.

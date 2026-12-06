@@ -30,6 +30,7 @@ import {
   FORBIDDEN_TELEMETRY_KEYS,
   appendLocalMetric,
   buildSafeMetric,
+  retainLatestJsonl,
   clearBufferedMetrics,
   getBufferedMetrics,
 } from '../hooks/telemetry.ts';
@@ -639,5 +640,18 @@ describe('versioned API list-price estimates', () => {
     near(report.costEstimateUsd.classifierOverhead, report.total * tokenCostUsd(DEFAULT_CLASSIFIER_MODEL, {
       input: 560, output: 48,
     }));
+  });
+});
+
+describe('bounded JSONL retention', () => {
+  it('counts UTF-8 bytes and drops only whole leading records', () => {
+    const oldest = '{"v":"abcd"}\n';
+    const recent = '{"v":"é😀"}\n';
+    const latest = '{"v":2}\n';
+    const total = Buffer.byteLength(oldest + recent + latest);
+    assert.equal(retainLatestJsonl(oldest + recent + latest, total), oldest + recent + latest);
+    assert.equal(retainLatestJsonl(oldest + recent + latest, total - 1), recent + latest);
+    assert.equal(retainLatestJsonl(recent + latest, Buffer.byteLength(recent + latest) - 1), latest);
+    assert.equal(retainLatestJsonl(latest, 1), '');
   });
 });

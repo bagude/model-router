@@ -21,7 +21,7 @@ import {
   // @ts-expect-error Node native TypeScript requires explicit .ts extensions
 } from './policy.ts';
 // @ts-expect-error Node native TypeScript requires explicit .ts extensions
-import { appendLocalMetric, buildSafeMetric, toTelemetryLogPayload } from './telemetry.ts';
+import { appendLocalMetric, buildSafeMetric, retainLatestJsonl, toTelemetryLogPayload, utf8Bytes } from './telemetry.ts';
 import type { MetricSink, RouterMetricEvent } from './telemetry.ts';
 
 export interface RegisterOptions {
@@ -34,8 +34,9 @@ export interface RegisterOptions {
 }
 
 // `$.fs.read` answers at most 4 MiB, and an append is a read plus a whole-file
-// write, so the JSONL file is rotated to `<path>.1` before it reaches that.
-const JSONL_ROTATE_CHARS = 3_500_000;
+// write. Keep the newest complete records in a bounded active file.
+const JSONL_MAX_BYTES = 3_500_000;
+const JSONL_RETAIN_BYTES_AFTER_TRIM = 3_000_000;
 const JSONL_DEFAULT_FILE = 'model-router-metrics.jsonl';
 const JSONL_WRITE_ATTEMPTS = 3;
 
@@ -110,35 +111,33 @@ function extractCompletionText(result: unknown): string {
  * retrying when another session wrote in between.
  */
 async function appendToFile($: any, path: string, text: string): Promise<void> {
+  const batchBytes = utf8Bytes(text);
   for (let attempt = 0; attempt < JSONL_WRITE_ATTEMPTS; attempt += 1) {
     let size = 0;
-    let version: number | undefined = 0;
+    let version = 0;
     try {
       const st = await $.fs.stat(path);
-      if (st?.kind !== 'file') {
-        return;
-      }
+      // Never fall back to an unconditional overwrite of an existing log.
+      if (st?.kind !== 'file' || !Number.isSafeInteger(st.version)) return;
       size = typeof st.size === 'number' ? st.size : 0;
-      version = typeof st.version === 'number' ? st.version : undefined;
+      version = st.version;
     } catch {
       size = 0;
       version = 0;
     }
 
     const existing = size > 0 ? String(await $.fs.read(path)) : '';
-    let content: string;
-    if (existing.length > 0 && existing.length + text.length > JSONL_ROTATE_CHARS) {
-      await $.fs.write(`${path}.1`, existing);
-      content = text;
-    } else {
-      content =
-        existing.length > 0 && !existing.endsWith('\n') ? `${existing}\n${text}` : existing + text;
-    }
-
-    if (version === undefined) {
-      await $.fs.write(path, content);
-      return;
-    }
+    const separator = existing.length > 0 && !existing.endsWith('\n') ? '\n' : '';
+    const appended = existing + separator + text;
+    // stat.size includes UTF-8 bytes. If another process changed the file after the
+    // stat, its stale version will fail the write and force a fresh trim decision.
+    const content = size + separator.length + batchBytes > JSONL_MAX_BYTES
+      ? retainLatestJsonl(
+          appended,
+          Math.min(JSONL_MAX_BYTES, Math.max(JSONL_RETAIN_BYTES_AFTER_TRIM, batchBytes))
+        )
+      : appended;
+    if (!content) return;
     const result = await $.fs.write(path, content, { ifVersion: version });
     if (!result || result.isSet !== false) {
       return;
