@@ -89,7 +89,7 @@ export class DownstreamMcpClient {
       await this._request(connection, 'initialize', {
         protocolVersion: PROTOCOL_VERSION,
         capabilities: {},
-        clientInfo: { name: 'mcp-hub', version: '0.1.0' },
+        clientInfo: { name: 'mcp-hub', version: '0.1.1' },
       });
       if (connection.error) throw connection.error;
       writeJsonRpc(proc.stdin, { jsonrpc: '2.0', method: 'notifications/initialized' });

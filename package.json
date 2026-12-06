@@ -1,6 +1,6 @@
 {
   "name": "model-router",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "license": "MIT",
   "type": "module",
   "description": "Open-source Claude Code model routing plugin, Enterprise managed-settings config-as-code, offline benchmark suite, and live Phase 0 verification harness.",

@@ -16,8 +16,8 @@
 
 | Plugin | Install | What It Does | Footprint |
 | :--- | :--- | :--- | :--- |
-| **`model-router`** *(v0.2.2)* | `/plugin install model-router --marketplace bagude/model-router` | Cache-safe main-thread `effort` modulation (`low` / `medium` / `high`), cache-cold subagent routing (`Haiku` / `Sonnet` / `Opus`), active context-hygiene nudges, `SessionStart` MCP capability directory, `/context-audit`, `/handoff`, and zero-prompt telemetry | In-process mod (`0` external servers, `0` prompt egress) |
-| **`mcp-hub`** *(v0.1.0)* | `/plugin install mcp-hub --marketplace bagude/model-router` | Progressive-disclosure Meta-MCP gateway collapsing downstream MCP tool schemas into **4 lean endpoints** (`~650` tokens constant) with split read/write permission boundaries; also runs standalone in Claude Desktop, Cowork, or Cursor | `4` lean tools (`~650` tokens constant, lazy downstream startup) |
+| **`model-router`** *(v0.3.0)* | `/plugin install model-router --marketplace bagude/model-router` | Cache-safe main-thread `effort` modulation (`low` / `medium` / `high`), cache-cold subagent routing (`Haiku` / `Sonnet` / `Opus`), active context-hygiene nudges, `SessionStart` MCP capability directory, `/context-audit`, `/handoff`, and zero-prompt telemetry | In-process mod (`0` external servers, `0` prompt egress) |
+| **`mcp-hub`** *(v0.1.1)* | `/plugin install mcp-hub --marketplace bagude/model-router` | Progressive-disclosure Meta-MCP gateway collapsing downstream MCP tool schemas into **4 lean endpoints** (`~650` tokens constant) with split read/write permission boundaries; also runs standalone in Claude Desktop, Cowork, or Cursor | `4` lean tools (`~650` tokens constant, lazy downstream startup) |
 | **`golden-path`** *(v0.1.0)* | `/plugin install golden-path --marketplace bagude/model-router` | Plug-and-play Company Golden-Path Enforcer & Auto-Scaffolder: drop `<pack-id>/pack.json` + `guidelines.md` folders to auto-detect repo stacks, inject approved deployment frameworks on Turn 1, block unapproved scaffolds via `tool.call`, and maintain persistent `.claude/brief.md` memory | In-process mod + folder-based packs (`0` code edits to customize) |
 | **`app-builder-guard`** *(v0.1.0)* | `/plugin install app-builder-guard --marketplace bagude/model-router` | End-to-end non-dev App Builder Guardrail Suite: Phase 1 plain-English spec-first plan gate, Phase 2 real-time secret/PII/fake-auth shield + automatic silent undo checkpoints (`/undo`), and Phase 3 live build/health verify gate & IT handoff (`/ship`) | In-process mod + folder-based configs (`0` code edits to customize) |
 
@@ -224,6 +224,7 @@ model-router/
 
 ## Documentation
 
+- [Changelog](./CHANGELOG.md)
 - [Architecture Reference](./docs/architecture.md)
 - [Plugin Documentation (`model-router`)](./plugins/model-router/README.md)
 - [Meta-MCP Gateway Documentation (`mcp-hub`)](./plugins/mcp-hub/README.md)
