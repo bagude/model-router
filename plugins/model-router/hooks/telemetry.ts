@@ -52,6 +52,15 @@ export interface RouterMetricEvent {
   overrideType?: string;
   promptCharLen?: number;
   reason?: string;
+  struggleScore?: number;
+  toolErrorCount?: number;
+  consecutiveToolErrors?: number;
+  testFailureCount?: number;
+  userCorrectionCount?: number;
+  fileChurnCount?: number;
+  abortCount?: number;
+  fromTier?: Tier | null;
+  toTier?: Tier | null;
 }
 
 export type MetricSink = (line: string) => void;

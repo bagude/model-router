@@ -45,6 +45,12 @@
       "title": "JSONL Metrics Path",
       "description": "Absolute path of the JSONL metrics file when telemetry is jsonl or both. Empty: model-router-metrics.jsonl in the plugin's data folder.",
       "sensitive": false
+    },
+    "enableStruggleEscalation": {
+      "type": "boolean",
+      "title": "Enable Struggle Escalation (Experimental)",
+      "description": "Opt-in experiment: automatically escalate from Haiku to Sonnet when multiple struggle signals are detected (repeated errors, failing tests, user corrections, file thrashing, aborts). Default: false.",
+      "sensitive": false
     }
   }
 }

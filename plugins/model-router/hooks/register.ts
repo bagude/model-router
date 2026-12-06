@@ -23,6 +23,16 @@ import {
 // @ts-expect-error Node native TypeScript requires explicit .ts extensions
 import { appendLocalMetric, buildSafeMetric, retainLatestJsonl, toTelemetryLogPayload, utf8Bytes } from './telemetry.ts';
 import type { MetricSink, RouterMetricEvent } from './telemetry.ts';
+// @ts-expect-error Node native TypeScript requires explicit .ts extensions
+import {
+  detectStruggle,
+  shouldAllowEscalation,
+  detectToolError,
+  detectTestFailure,
+  detectUserCorrection,
+  detectFileEdit,
+  // @ts-expect-error Node native TypeScript requires explicit .ts extensions
+} from './struggle-detection.ts';
 
 export interface RegisterOptions {
   mode?: RouterMode;
@@ -31,6 +41,7 @@ export interface RegisterOptions {
   telemetry?: 'otel' | 'jsonl' | 'both' | 'none';
   jsonlPath?: string;
   jsonlSink?: MetricSink;
+  enableStruggleEscalation?: boolean;
 }
 
 // `$.fs.read` answers at most 4 MiB, and an append is a read plus a whole-file
@@ -218,6 +229,7 @@ export function register(on: any, options?: RegisterOptions): void {
   const strategy = resolveStrategy(options?.strategy);
   const telemetryMode = resolveTelemetryMode(options?.telemetry);
   const allowCrossModelThinkingSwitch = options?.allowCrossModelThinkingSwitch ?? false;
+  const enableStruggleEscalation = options?.enableStruggleEscalation ?? false;
 
   const state = createInitialState();
   let lastStepModel: string | undefined;
@@ -225,6 +237,7 @@ export function register(on: any, options?: RegisterOptions): void {
   // usage is the sum over every step of the turn, so adding cache reads across steps would count
   // the same cached context once per API call.
   let lastStepContextTokens: number | undefined;
+  let lastToolSucceeded = true;
 
   const contextFromUsage = (usage: any): number | undefined => {
     if (!usage || typeof usage !== 'object') return undefined;
@@ -279,6 +292,7 @@ export function register(on: any, options?: RegisterOptions): void {
       resetRouteState(state, typeof e?.sessionId === 'string' ? e.sessionId : undefined);
       lastStepModel = undefined;
       lastStepContextTokens = undefined;
+      lastToolSucceeded = true;
       await emit(
         $,
         sinks,
@@ -368,6 +382,7 @@ export function register(on: any, options?: RegisterOptions): void {
     resetRouteState(state, typeof e?.sessionId === 'string' ? e.sessionId : undefined);
     lastStepModel = undefined;
     lastStepContextTokens = undefined;
+    lastToolSucceeded = true;
     if (e?.isResumed || (e?.messageCount ?? 0) > 0) {
       state.lockedByUser = true;
       state.source = 'resumed_default';
@@ -387,6 +402,11 @@ export function register(on: any, options?: RegisterOptions): void {
     const rawText = typeof e?.text === 'string' ? e.text : '';
     if (/^\s*\//.test(rawText) && isControlCommand(rawText)) {
       return next(e);
+    }
+
+    // Detect user corrections when struggle escalation is enabled
+    if (enableStruggleEscalation && detectUserCorrection(rawText, state.lastAssistantTail)) {
+      state.struggleSignals.userCorrectionCount += 1;
     }
 
     // Inline pins (#haiku, #sonnet, #opus) always win across every strategy.
@@ -757,6 +777,11 @@ export function register(on: any, options?: RegisterOptions): void {
       state.haikuTurnCount += 1;
     }
 
+    // Track abort for struggle detection
+    if (enableStruggleEscalation && isAborted) {
+      state.struggleSignals.abortCount += 1;
+    }
+
     if (
       ranOnHaiku &&
       ((typeof turnSteps === 'number' && turnSteps >= HAIKU_STRUGGLE_STEP_THRESHOLD) ||
@@ -781,6 +806,70 @@ export function register(on: any, options?: RegisterOptions): void {
           reason: isAborted ? 'aborted_on_haiku' : 'high_step_count_on_haiku',
         })
       );
+    }
+
+    // Struggle escalation logic
+    if (enableStruggleEscalation && ranOnHaiku && shouldAllowEscalation(state, modelUsed)) {
+      const detection = detectStruggle(state);
+      
+      if (detection.shouldEscalate) {
+        const prevTier = state.tier;
+        state.tier = 'routine';
+        state.effort = 'medium';
+        state.source = 'struggle_escalation';
+        state.escalatedByStruggle = true;
+        state.struggleSignals.lastEscalationTurn = state.turnCount;
+        
+        await emit(
+          $,
+          sinks,
+          buildSafeMetric({
+            eventType: 'struggle_escalation',
+            sessionHash: state.sessionHash,
+            mode,
+            strategy,
+            fromTier: prevTier,
+            toTier: 'routine',
+            modelRequested: 'sonnet',
+            struggleScore: detection.score,
+            toolErrorCount: detection.signals.toolErrorCount,
+            consecutiveToolErrors: detection.signals.consecutiveToolErrors,
+            testFailureCount: detection.signals.testFailureCount,
+            userCorrectionCount: detection.signals.userCorrectionCount,
+            fileChurnCount: detection.signals.fileChurnCount,
+            abortCount: detection.signals.abortCount,
+            reason: detection.reasons.join(','),
+          })
+        );
+        
+        if (mode === 'live') {
+          try {
+            await $.ui.log(
+              `[model-router] Escalating to Sonnet due to struggle signals (score: ${detection.score.toFixed(1)}, reasons: ${detection.reasons.join(', ')})`
+            );
+          } catch {}
+        }
+      } else if (detection.score > 0) {
+        await emit(
+          $,
+          sinks,
+          buildSafeMetric({
+            eventType: 'struggle_detected_no_escalation',
+            sessionHash: state.sessionHash,
+            mode,
+            strategy,
+            tier: state.tier,
+            struggleScore: detection.score,
+            toolErrorCount: detection.signals.toolErrorCount,
+            consecutiveToolErrors: detection.signals.consecutiveToolErrors,
+            testFailureCount: detection.signals.testFailureCount,
+            userCorrectionCount: detection.signals.userCorrectionCount,
+            fileChurnCount: detection.signals.fileChurnCount,
+            abortCount: detection.signals.abortCount,
+            reason: detection.reasons.join(','),
+          })
+        );
+      }
     }
 
     // Active context-hygiene nudges (non-blocking, once per window, reset on /clear).
@@ -900,11 +989,50 @@ export function register(on: any, options?: RegisterOptions): void {
 
   on('tool.call', async ($: any, e: any, next: any) => {
     const shadow = mode === 'shadow';
+    const isAgentTool = e?.tool === 'Agent' || e?.name === 'Agent';
+    
     if (
       mode === 'off' ||
-      (shadow && !sinks.useOtel && !sinks.useJsonl) ||
-      (e?.tool !== 'Agent' && e?.name !== 'Agent')
+      (shadow && !sinks.useOtel && !sinks.useJsonl && !enableStruggleEscalation) ||
+      (!isAgentTool && !enableStruggleEscalation)
     ) {
+      return next(e);
+    }
+
+    // Track file edits for struggle detection (non-Agent tools)
+    if (enableStruggleEscalation && !isAgentTool) {
+      const toolName = e?.tool || e?.name || '';
+      const filePath = detectFileEdit(toolName, e?.input || e);
+      if (filePath) {
+        const currentCount = state.struggleSignals.fileEditMap.get(filePath) || 0;
+        state.struggleSignals.fileEditMap.set(filePath, currentCount + 1);
+      }
+
+      const result = await next(e);
+      
+      const hasError = detectToolError(result);
+      const hasTestFailure = detectTestFailure(toolName, result);
+      
+      if (hasError) {
+        state.struggleSignals.toolErrorCount += 1;
+        if (!lastToolSucceeded) {
+          state.struggleSignals.consecutiveToolErrors += 1;
+        }
+        lastToolSucceeded = false;
+      } else {
+        lastToolSucceeded = true;
+        state.struggleSignals.consecutiveToolErrors = 0;
+      }
+      
+      if (hasTestFailure) {
+        state.struggleSignals.testFailureCount += 1;
+      }
+      
+      return result;
+    }
+
+    // Agent tool routing logic (original code)
+    if (!isAgentTool) {
       return next(e);
     }
 

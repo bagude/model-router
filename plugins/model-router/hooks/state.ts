@@ -12,7 +12,18 @@ export type RouteSource =
   | 'manual_model'
   | 'cli_flag'
   | 'resumed_default'
-  | 'fallback';
+  | 'fallback'
+  | 'struggle_escalation';
+
+export interface StruggleSignals {
+  toolErrorCount: number;
+  consecutiveToolErrors: number;
+  testFailureCount: number;
+  userCorrectionCount: number;
+  fileEditMap: Map<string, number>;
+  abortCount: number;
+  lastEscalationTurn: number;
+}
 
 export interface RouteState {
   tier: Tier | null;
@@ -30,6 +41,8 @@ export interface RouteState {
   nudgedContextRunaway: boolean;
   nudgedHaikuCeiling: boolean;
   sessionHash: string;
+  struggleSignals: StruggleSignals;
+  escalatedByStruggle: boolean;
 }
 
 const FNV_OFFSET_BASIS_64 = 0xcbf29ce484222325n;
@@ -53,6 +66,18 @@ export function hashSessionId(sessionId?: string): string {
   return fnv1a64Hex12(seed);
 }
 
+function createInitialStruggleSignals(): StruggleSignals {
+  return {
+    toolErrorCount: 0,
+    consecutiveToolErrors: 0,
+    testFailureCount: 0,
+    userCorrectionCount: 0,
+    fileEditMap: new Map(),
+    abortCount: 0,
+    lastEscalationTurn: -999,
+  };
+}
+
 export function createInitialState(sessionId?: string): RouteState {
   return {
     tier: null,
@@ -70,6 +95,8 @@ export function createInitialState(sessionId?: string): RouteState {
     nudgedContextRunaway: false,
     nudgedHaikuCeiling: false,
     sessionHash: hashSessionId(sessionId),
+    struggleSignals: createInitialStruggleSignals(),
+    escalatedByStruggle: false,
   };
 }
 
@@ -89,6 +116,8 @@ export function resetRouteState(state: RouteState, sessionId?: string): void {
   state.nudgedContextRunaway = false;
   state.nudgedHaikuCeiling = false;
   state.sessionHash = hashSessionId(sessionId);
+  state.struggleSignals = createInitialStruggleSignals();
+  state.escalatedByStruggle = false;
 }
 
 export function maxTier(a: Tier | null, b: Tier): Tier {
