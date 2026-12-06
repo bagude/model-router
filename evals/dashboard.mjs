@@ -287,7 +287,25 @@ function computeDashboardData(records) {
   };
 }
 
+// Telemetry values are written into HTML. Records normally come from the router's own
+// sanitized log, but the file is user-supplied, so every value is escaped before it
+// reaches the page and nothing from a record can become markup or script.
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+// A value used as a CSS class name: keep only characters that cannot end the attribute.
+function classToken(value) {
+  return String(value ?? '').replace(/[^A-Za-z0-9_-]/g, '_');
+}
+
 function generateHtmlReport(data, metadata) {
+  const esc = escapeHtml;
   const f1 = (n) => n.toFixed(1);
   const f2 = (n) => n.toFixed(2);
   const f4 = (n) => n.toFixed(4);
@@ -712,7 +730,7 @@ function generateHtmlReport(data, metadata) {
       <div class="meta">
         <div class="meta-item">
           <span class="meta-label">Source:</span>
-          <span class="meta-value">${metadata.source}</span>
+          <span class="meta-value">${esc(metadata.source)}</span>
         </div>
         <div class="meta-item">
           <span class="meta-label">Sessions:</span>
@@ -724,11 +742,11 @@ function generateHtmlReport(data, metadata) {
         </div>
         <div class="meta-item">
           <span class="meta-label">Generated:</span>
-          <span class="meta-value">${metadata.generatedAt}</span>
+          <span class="meta-value">${esc(metadata.generatedAt)}</span>
         </div>
         <div class="meta-item">
           <span class="meta-label">Pricing:</span>
-          <span class="meta-value">${PRICE_SNAPSHOT}</span>
+          <span class="meta-value">${esc(PRICE_SNAPSHOT)}</span>
         </div>
       </div>
     </header>
@@ -738,7 +756,7 @@ function generateHtmlReport(data, metadata) {
         <label for="sessionFilter">Filter by session:</label>
         <select id="sessionFilter">
           <option value="all">All sessions</option>
-          ${data.sessions.map(s => `<option value="${s.hash}">${s.hash.slice(0, 24)}...</option>`).join('')}
+          ${data.sessions.map(s => `<option value="${esc(s.hash)}">${esc(String(s.hash).slice(0, 24))}...</option>`).join('')}
         </select>
         
         <label for="eventTypeFilter">Event type:</label>
@@ -983,23 +1001,23 @@ function generateHtmlReport(data, metadata) {
             eventClass += ' type-struggle';
           }
           
-          eventClass += ` session-${event.sessionHash}`;
+          eventClass += ` session-${classToken(event.sessionHash)}`;
           
           return `
-            <div class="${eventClass}" data-session="${event.sessionHash}" data-type="${event.eventType}">
+            <div class="${eventClass}" data-session="${esc(event.sessionHash)}" data-type="${esc(event.eventType)}">
               <div class="event-header">
-                <span class="${eventTypeClass}">${eventTypeLabel}</span>
-                <span class="event-timestamp">${new Date(event.timestamp).toLocaleString()}</span>
+                <span class="${eventTypeClass}">${esc(eventTypeLabel)}</span>
+                <span class="event-timestamp">${esc(new Date(event.timestamp).toLocaleString())}</span>
               </div>
               <div class="event-details">
-                ${event.tier ? `<div class="event-detail"><strong>Tier:</strong> <span class="badge ${event.tier}">${event.tier}</span></div>` : ''}
-                ${event.effort ? `<div class="event-detail"><strong>Effort:</strong> ${event.effort}</div>` : ''}
-                ${event.model ? `<div class="event-detail"><strong>Model:</strong> ${event.model}</div>` : ''}
-                ${event.reason ? `<div class="event-detail"><strong>Reason:</strong> ${event.reason}</div>` : ''}
-                ${event.classifierLatencyMs ? `<div class="event-detail"><strong>Classifier:</strong> ${event.classifierLatencyMs}ms</div>` : ''}
-                ${event.inputTokens ? `<div class="event-detail"><strong>Input:</strong> ${event.inputTokens.toLocaleString()}</div>` : ''}
-                ${event.cacheReadTokens ? `<div class="event-detail"><strong>Cache read:</strong> ${event.cacheReadTokens.toLocaleString()}</div>` : ''}
-                ${event.outputTokens ? `<div class="event-detail"><strong>Output:</strong> ${event.outputTokens.toLocaleString()}</div>` : ''}
+                ${event.tier ? `<div class="event-detail"><strong>Tier:</strong> <span class="badge ${classToken(event.tier)}">${esc(event.tier)}</span></div>` : ''}
+                ${event.effort ? `<div class="event-detail"><strong>Effort:</strong> ${esc(event.effort)}</div>` : ''}
+                ${event.model ? `<div class="event-detail"><strong>Model:</strong> ${esc(event.model)}</div>` : ''}
+                ${event.reason ? `<div class="event-detail"><strong>Reason:</strong> ${esc(event.reason)}</div>` : ''}
+                ${event.classifierLatencyMs ? `<div class="event-detail"><strong>Classifier:</strong> ${esc(event.classifierLatencyMs)}ms</div>` : ''}
+                ${event.inputTokens ? `<div class="event-detail"><strong>Input:</strong> ${esc(event.inputTokens.toLocaleString())}</div>` : ''}
+                ${event.cacheReadTokens ? `<div class="event-detail"><strong>Cache read:</strong> ${esc(event.cacheReadTokens.toLocaleString())}</div>` : ''}
+                ${event.outputTokens ? `<div class="event-detail"><strong>Output:</strong> ${esc(event.outputTokens.toLocaleString())}</div>` : ''}
               </div>
             </div>
           `;

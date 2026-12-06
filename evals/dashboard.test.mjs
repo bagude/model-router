@@ -203,3 +203,46 @@ describe('Dashboard HTML generation', () => {
     }
   });
 });
+
+describe('Dashboard HTML escaping', () => {
+  it('should escape telemetry values so a crafted log cannot inject markup', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const os = await import('node:os');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-escape-'));
+    const jsonlPath = path.join(dir, 'crafted.jsonl');
+    const outputPath = path.join(dir, 'out.html');
+    const record = {
+      timestamp: '2026-12-06T10:00:00.000Z',
+      eventType: 'route_decision"><script>alert(1)</script>',
+      sessionHash: '"><img src=x onerror=alert(2)>',
+      mode: 'live',
+      strategy: 'aggressive',
+      tier: 'routine"><script>alert(3)</script>',
+      effort: '<script>alert(4)</script>',
+      modelUsed: '<script>alert(5)</script>',
+      reason: '<script>alert(6)</script>',
+      classifierLatencyMs: 300,
+    };
+
+    try {
+      fs.writeFileSync(jsonlPath, `${JSON.stringify(record)}\n`);
+      execFileSync(process.execPath, [path.join(__dirname, 'dashboard.mjs'), '--jsonl', jsonlPath, '--output', outputPath], {
+        cwd: path.dirname(__dirname),
+        stdio: 'pipe',
+      });
+      const html = fs.readFileSync(outputPath, 'utf8');
+
+      assert.ok(!/<script>alert\(\d\)<\/script>/.test(html), 'No crafted <script> may reach the page');
+      assert.ok(!html.includes('<img src=x'), 'No crafted element may reach the page');
+      assert.ok(html.includes('&lt;script&gt;alert(6)&lt;/script&gt;'), 'The reason should be shown as escaped text');
+      // The page keeps exactly one script block: its own filter code.
+      assert.equal((html.match(/<script/g) ?? []).length, 1, 'Only the dashboard script block should exist');
+      // The session filter still matches: the option value and the event attribute carry the same escaped hash.
+      const escapedHash = '&quot;&gt;&lt;img src=x onerror=alert(2)&gt;';
+      assert.ok(html.includes(`<option value="${escapedHash}">`), 'Session option should carry the escaped hash');
+      assert.ok(html.includes(`data-session="${escapedHash}"`), 'Event should carry the same escaped hash');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
