@@ -93,29 +93,29 @@ Fixed guesses (no measured data behind them):
 
 ## Usage
 
-### Enable in Claude Code
+The strategy is a plugin option. Options are read only from `userConfig` / `pluginConfigs`
+(see the plugin README); there is no environment variable and no separate settings key.
 
-Set `strategy: "cost-aware"` in your router configuration:
+### For one session
 
-```typescript
-register(on, {
-  mode: 'live',
-  strategy: 'cost-aware',
-  telemetry: 'otel',
-});
+```bash
+claude --plugin-dir ./plugins/model-router \
+  --settings '{"pluginConfigs":{"model-router":{"options":{"mode":"live","strategy":"cost-aware"}}}}'
 ```
 
-### Enable via Managed Settings
-
-Add to your managed settings config:
+### In a settings file, including managed settings
 
 ```json
 {
-  "modelRouter": {
-    "strategy": "cost-aware"
+  "pluginConfigs": {
+    "model-router": {
+      "options": { "mode": "live", "strategy": "cost-aware" }
+    }
   }
 }
 ```
+
+`infra/managed-settings/lint.mjs` accepts `cost-aware` as a valid strategy.
 
 ## Assumptions & Caveats
 
