@@ -103,7 +103,7 @@ claude --plugin-dir ./plugins/model-router \
   --settings '{"pluginConfigs":{"model-router":{"options":{"mode":"live","strategy":"cost-aware"}}}}'
 ```
 
-### In a settings file, including managed settings
+### In a settings file
 
 ```json
 {
@@ -115,6 +115,8 @@ claude --plugin-dir ./plugins/model-router \
 }
 ```
 
+In managed settings the key carries the marketplace name, as in the templates under
+`infra/managed-settings/` (for example `"model-router@model-router-pilot"`).
 `infra/managed-settings/lint.mjs` accepts `cost-aware` as a valid strategy.
 
 ## Assumptions & Caveats
