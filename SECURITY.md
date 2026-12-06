@@ -24,6 +24,8 @@ This repository enforces five security invariants by design:
 
 ## Supported Versions
 
+Current source is tested on Node.js 22.18.0 and 26. The table also records the minimum that shipped with the previous tagged versions.
+
 | Version | Supported | Minimum Claude Code | Minimum Node.js |
 | :--- | :---: | :---: | :---: |
 | `0.2.x` | Yes | `2.1.324+` (tested on `2.1.333`) | `26.0.0+` |

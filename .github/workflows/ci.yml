@@ -41,3 +41,20 @@ jobs:
 
       - name: Run zero-prompt telemetry privacy audit (demo)
         run: npm run telemetry:report -- --demo
+
+  verify-node-minimum:
+    name: Minimum supported Node.js (22.18.0)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup minimum Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.18.0"
+
+      - name: Run the full offline checks on the minimum runtime
+        run: |
+          npm run ci
+          npm run config:check

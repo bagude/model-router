@@ -7,7 +7,7 @@ import {
   parseIntentJson,
   resolveEnforcementMode,
   sanitizeTag,
-  // @ts-expect-error Node 26 native TypeScript requires explicit .ts extensions
+  // @ts-expect-error Node native TypeScript requires explicit .ts extensions
 } from './packs.ts';
 import type { EnforcementMode, GoldenPathPack, PacksBundle } from './packs.ts';
 

@@ -5,7 +5,7 @@
  * Verifies:
  *   - claude --version >= 2.1.324 (required so remote-marketplace mods count as
  *     organization-owned under allowManagedModsOnly)
- *   - node --version   >= 22.0.0
+ *   - node --version   >= 22.18.0
  *   - git --version    installed and parseable
  *
  * Usage:
@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 
 export const CLAUDE_MIN_VERSION = "2.1.324";
-export const NODE_MIN_VERSION = "22.0.0";
+export const NODE_MIN_VERSION = "22.18.0";
 
 const SEMVER_EXTRACT_RE = /v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/;
 
