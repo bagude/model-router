@@ -246,3 +246,77 @@ describe('Dashboard HTML escaping', () => {
     }
   });
 });
+
+// Records in the shape the plugin really writes (taken from a shadow-mode log), which
+// differs from the synthetic demo data the dashboard was first built against.
+describe('Dashboard on real plugin telemetry', () => {
+  const load = () => import('./dashboard.mjs');
+  const base = { mode: 'shadow', strategy: 'balanced' };
+  const realLog = [
+    // Turn 1: ran on Haiku. Under balanced the decision's tier is null; the model that ran is on turn_complete.
+    { ...base, eventType: 'shadow_decision', sessionHash: 'aaa', tier: null, candidateTier: 'mechanical', effort: 'low', certainty: 'high', scope: 'local', riskAction: 'none', classifierLatencyMs: 875, promptCharLen: 30, reason: 'effort_modulated', timestamp: '2026-12-06T20:55:47.747Z' },
+    { ...base, eventType: 'turn_complete', sessionHash: 'aaa', tier: null, effort: 'low', modelUsed: 'claude-haiku-5-5', inputTokens: 2, totalContextTokens: 7188, cacheReadTokens: 1559, cacheWriteTokens: 5627, outputTokens: 4, isAborted: false, timestamp: '2026-12-06T20:55:48.933Z' },
+    // Turn 2: ran on a model outside the three tiers.
+    { ...base, eventType: 'shadow_decision', sessionHash: 'bbb', tier: null, candidateTier: 'complex', effort: 'high', certainty: 'low', scope: 'cross_service', riskAction: 'none', classifierLatencyMs: 1010, promptCharLen: 400, reason: 'effort_modulated', timestamp: '2026-12-06T21:00:00.000Z' },
+    { ...base, eventType: 'turn_complete', sessionHash: 'bbb', tier: null, effort: 'high', modelUsed: 'claude-fable-5-2', inputTokens: 10, totalContextTokens: 30000, cacheReadTokens: 20000, cacheWriteTokens: 9990, outputTokens: 800, isAborted: false, timestamp: '2026-12-06T21:00:09.000Z' },
+    // A subagent launch evaluated in shadow.
+    { ...base, eventType: 'subagent_shadow_decision', sessionHash: 'bbb', tier: 'routine', candidateModel: 'sonnet', classifierLatencyMs: 640, promptCharLen: 120, reason: 'classified_subagent', timestamp: '2026-12-06T21:00:05.000Z' },
+  ];
+
+  it('counts main turns by the model that ran, including models outside the three tiers', async () => {
+    const { computeDashboardData } = await load();
+    const data = computeDashboardData(realLog);
+    assert.deepEqual(data.tierCounts, { haiku: 1, sonnet: 0, opus: 0, other: 1 });
+    assert.deepEqual(data.otherModels, ['claude-fable-5-2']);
+  });
+
+  it('reports what the classifier proposed, separately from what ran', async () => {
+    const { computeDashboardData } = await load();
+    const data = computeDashboardData(realLog);
+    assert.deepEqual(data.proposedTierCounts, { mechanical: 1, routine: 0, complex: 1 });
+    assert.deepEqual(data.subagentTierCounts, { haiku: 0, sonnet: 1, opus: 0, other: 0 });
+  });
+
+  it('counts effort once per turn, not once per record', async () => {
+    const { computeDashboardData } = await load();
+    const data = computeDashboardData(realLog);
+    assert.deepEqual(data.effortCounts, { low: 1, medium: 0, high: 1 });
+  });
+
+  it('prices every turn it can, and leaves unpriced turns out of both sides of the comparison', async () => {
+    const { computeDashboardData } = await load();
+    const priced = computeDashboardData(realLog);
+    assert.equal(priced.spend.unpricedTurns, 0);
+    assert.ok(priced.spend.routed > 0 && priced.spend.baselineSonnet > 0);
+    const withUnknown = computeDashboardData([...realLog, { ...base, eventType: 'turn_complete', sessionHash: 'ccc', tier: null, modelUsed: 'some-unlisted-model', inputTokens: 1000, outputTokens: 1000, timestamp: '2026-12-06T22:00:00.000Z' }]);
+    assert.equal(withUnknown.spend.unpricedTurns, 1);
+    assert.equal(withUnknown.spend.routed, priced.spend.routed);
+    assert.equal(withUnknown.spend.baselineSonnet, priced.spend.baselineSonnet);
+  });
+
+  it('renders no NaN for a real log, a decisions-only log, or an empty log', async () => {
+    const { computeDashboardData, generateHtmlReport } = await load();
+    const meta = { source: 'test', generatedAt: '2026-12-06T00:00:00.000Z', recordCount: 0 };
+    for (const records of [realLog, realLog.filter((r) => r.eventType !== 'turn_complete'), []]) {
+      const html = generateHtmlReport(computeDashboardData(records), meta);
+      assert.ok(!html.includes('NaN'), 'dashboard HTML contains NaN');
+      assert.ok(!html.includes('Infinity'), 'dashboard HTML contains Infinity');
+    }
+  });
+
+  it('names the other models in the page', async () => {
+    const { computeDashboardData, generateHtmlReport } = await load();
+    const html = generateHtmlReport(computeDashboardData(realLog), { source: 'test', generatedAt: 'now', recordCount: realLog.length });
+    assert.ok(html.includes('claude-fable-5-2'));
+    assert.ok(html.includes('Proposed Tier'));
+  });
+
+  it('still counts the demo data by tier as before', async () => {
+    const { computeDashboardData } = await load();
+    const records = generateDemoTelemetry();
+    const data = computeDashboardData(records);
+    const turns = records.filter((r) => (r.event ?? r.eventType) === 'turn_complete');
+    const byTier = (t) => turns.filter((r) => r.tier === t).length;
+    assert.deepEqual(data.tierCounts, { haiku: byTier('mechanical'), sonnet: byTier('routine'), opus: byTier('complex'), other: 0 });
+  });
+});
