@@ -122,7 +122,7 @@ const savedLatencyMs = skippedHaikuCalls * avgHaikuLatencyMs;
 const totalLatencyMs = totalHaikuCalls * avgHaikuLatencyMs;
 const latencySavingsPercent = (savedLatencyMs / totalLatencyMs * 100).toFixed(1);
 
-console.log('1. SKIP RATE:');
+console.log('1. HAIKU CALLS AVOIDED (locally classified) vs DEFERRED:');
 console.log(`   Total prompts:        ${stats.total}`);
 console.log(`   Skipped (defer):      ${stats.skipped} (${skipRate}%)`);
 console.log(`   Classified locally:   ${stats.classified} (${classifyRate}%)`);
@@ -190,25 +190,47 @@ if (mismatches.length > 0) {
   console.log('');
 }
 
+// Held-out check: evals/classifier-accuracy-dataset.jsonl was not written for this classifier.
+const heldOutPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'classifier-accuracy-dataset.jsonl');
+const heldOutRows = fs.readFileSync(heldOutPath, 'utf8')
+  .split(/\r?\n/)
+  .filter(line => line.trim().length > 0)
+  .map(line => JSON.parse(line));
+const heldOut = { mechanical: 0, mechanicalLocal: 0, nonMechanical: 0, nonMechanicalLocal: 0 };
+for (const row of heldOutRows) {
+  const { sanitized } = buildClassifierPayload(row.prompt);
+  const local = tryLocalClassify(row.prompt, sanitized, { currentTier: null, totalContextTokens: 5000, turnCount: 0 });
+  const isLocal = local.decision === 'mechanical';
+  if (row.expected.tier === 'mechanical') {
+    heldOut.mechanical++;
+    if (isLocal) heldOut.mechanicalLocal++;
+  } else {
+    heldOut.nonMechanical++;
+    if (isLocal) heldOut.nonMechanicalLocal++;
+  }
+}
+console.log('10. HELD-OUT DATASET (classifier-accuracy-dataset.jsonl, context 5000 tokens):');
+console.log(`   Mechanical rows classified locally:     ${heldOut.mechanicalLocal} / ${heldOut.mechanical}`);
+console.log(`   Non-mechanical rows classified locally: ${heldOut.nonMechanicalLocal} / ${heldOut.nonMechanical}`);
+console.log('');
+
 console.log('='.repeat(70));
 console.log('VERDICT:');
-console.log(`  Skip Rate:            ${skipRate}% (target: 10-30%)`);
+console.log(`  Classified locally:   ${classifyRate}% (${stats.classified}/${stats.total}); deferred to Haiku ${skipRate}%`);
 console.log(`  Accuracy:             ${accuracyWhenClassified}% (target: >95%)`);
 console.log(`  Under-route Rate:     ${underRouteRate}% (target: <1%)`);
 console.log(`  Cost Savings:         ${savingsPercent}%`);
 console.log(`  Latency Savings:      ${latencySavingsPercent}%`);
 
-const skipRateNum = parseFloat(skipRate);
 const accuracyNum = parseFloat(accuracyWhenClassified);
 const underRouteNum = parseFloat(underRouteRate);
 
-const verdict = 
-  skipRateNum >= 10 && 
-  skipRateNum <= 50 && 
-  accuracyNum >= 95 && 
-  underRouteNum < 1.0
+// Safety gates only: the local rate is a result, not a target.
+const verdict =
+  (stats.classified === 0 || (accuracyNum >= 95 && underRouteNum < 1.0)) &&
+  heldOut.nonMechanicalLocal === 0
     ? '✓ PASS'
-    : '✗ NEEDS TUNING';
+    : '✗ FAIL';
 
 console.log('');
 console.log(`Overall: ${verdict}`);

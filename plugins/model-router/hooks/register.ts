@@ -540,13 +540,17 @@ export function register(on: any, options?: RegisterOptions): void {
           modelRequested: escalatedOpus ? MODEL_BY_TIER.complex : undefined,
           classifierLatencyMs,
           promptCharLen: sanitized.charCount,
-          localPreClassifierEnabled: enableLocalPreClassifier,
-          localPreClassifierSkipped: skippedHaiku,
-          localPreClassifierReason: localResult?.reason,
+          ...(enableLocalPreClassifier
+            ? {
+                localPreClassifierEnabled: true,
+                localPreClassifierSkipped: skippedHaiku,
+                localPreClassifierReason: localResult?.reason,
+              }
+            : {}),
           reason: classifierFailed
             ? 'classifier_fallback'
             : skippedHaiku
-              ? `local_pre_classifier:${localResult?.reason}`
+              ? 'local_pre_classifier'
               : escalatedOpus
                 ? 'risk_action_opus'
                 : 'effort_modulated',
@@ -697,13 +701,17 @@ export function register(on: any, options?: RegisterOptions): void {
         modelRequested: MODEL_BY_TIER[nextTier],
         classifierLatencyMs,
         promptCharLen: sanitized.charCount,
-        localPreClassifierEnabled: enableLocalPreClassifier,
-        localPreClassifierSkipped: skippedHaiku,
-        localPreClassifierReason: localResult?.reason,
+        ...(enableLocalPreClassifier
+          ? {
+              localPreClassifierEnabled: true,
+              localPreClassifierSkipped: skippedHaiku,
+              localPreClassifierReason: localResult?.reason,
+            }
+          : {}),
         reason: classifierFailed
           ? 'classifier_fallback'
           : skippedHaiku
-            ? `local_pre_classifier:${localResult?.reason}`
+            ? 'local_pre_classifier'
             : switchingUp
               ? 'tier_escalated'
               : 'classified',
@@ -1073,8 +1081,9 @@ export function register(on: any, options?: RegisterOptions): void {
             strategy,
             classifierLatencyMs: Date.now() - startMs,
             promptCharLen: subSanitized.charCount,
-            localPreClassifierEnabled: enableLocalPreClassifier,
-            localPreClassifierSkipped: false,
+            ...(enableLocalPreClassifier
+              ? { localPreClassifierEnabled: true, localPreClassifierSkipped: false }
+              : {}),
             reason: 'subagent_classifier_error',
           })
         );
@@ -1107,11 +1116,15 @@ export function register(on: any, options?: RegisterOptions): void {
         ...proposedModel(subModel),
         classifierLatencyMs,
         promptCharLen: subSanitized.charCount,
-        localPreClassifierEnabled: enableLocalPreClassifier,
-        localPreClassifierSkipped: skippedHaiku,
-        localPreClassifierReason: localResult?.reason,
+        ...(enableLocalPreClassifier
+          ? {
+              localPreClassifierEnabled: true,
+              localPreClassifierSkipped: skippedHaiku,
+              localPreClassifierReason: localResult?.reason,
+            }
+          : {}),
         reason: skippedHaiku
-          ? `local_pre_classifier:${localResult?.reason}`
+          ? 'local_pre_classifier'
           : subJudgment
             ? 'classified_subagent'
             : 'subagent_classifier_fallback',

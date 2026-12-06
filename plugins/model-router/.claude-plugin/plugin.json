@@ -49,7 +49,7 @@
     "enableLocalPreClassifier": {
       "type": "boolean",
       "title": "Enable Local Pre-Classifier",
-      "description": "Enable the local pre-classifier to skip obvious mechanical tasks without calling Haiku. Conservative: only skips when very confident. Defaults to false.",
+      "description": "Skip the Haiku classifier call when the whole prompt is one small mechanical action (typo fix, named rename, import sort). Everything else still goes to Haiku. Defaults to false.",
       "sensitive": false
     }
   }

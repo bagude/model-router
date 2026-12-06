@@ -245,3 +245,27 @@ describe('tryLocalClassify: routine and complex requests are never labelled mech
     });
   }
 });
+
+describe('tryLocalClassify reasons', () => {
+  it('stay within the telemetry collector string bound (36 chars of letters, digits, _ and -)', () => {
+    const prompts = [
+      "Fix the typo in README.md line 42: 'recieve' should be 'receive'",
+      'Can you look at this?',
+      'Update the IAM policy for the production deployment role',
+      'Fix the distributed deadlock in the checkout service',
+      'Review the data processing pipeline and suggest improvements to the core algorithm',
+    ];
+    const contexts = [
+      { currentTier: null, totalContextTokens: 1000, turnCount: 0 },
+      { currentTier: 'complex', totalContextTokens: 1000, turnCount: 1 },
+      { currentTier: 'routine', totalContextTokens: 1000, turnCount: 1 },
+      { currentTier: null, totalContextTokens: 200_000, turnCount: 0 },
+    ];
+    for (const prompt of prompts) {
+      for (const ctx of contexts) {
+        const { reason } = tryLocalClassify(prompt, sanitizeForClassifier(prompt), ctx);
+        assert.match(reason, /^[A-Za-z0-9_-]{1,36}$/);
+      }
+    }
+  });
+});

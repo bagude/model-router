@@ -52,6 +52,10 @@ export interface RouterMetricEvent {
   overrideType?: string;
   promptCharLen?: number;
   reason?: string;
+  // Only set when enableLocalPreClassifier is on; values stay within the collector bounds.
+  localPreClassifierEnabled?: boolean;
+  localPreClassifierSkipped?: boolean;
+  localPreClassifierReason?: string;
 }
 
 export type MetricSink = (line: string) => void;

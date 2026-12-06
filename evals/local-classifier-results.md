@@ -1,124 +1,58 @@
 # Local Pre-Classifier Evaluation Results
 
+Reproduce every number below with `node evals/eval-local-classifier.mjs`.
+
 ## Summary
 
-The local pre-classifier is a conservative, fast rule-based classifier that handles obvious mechanical tasks without calling the Haiku classifier. It achieves:
+`enableLocalPreClassifier` (off by default) lets `tryLocalClassify()` label a prompt `mechanical` without calling Haiku. It does so only when the **whole prompt** is one small mechanical action. It saves little, by design.
 
-- **Skip Rate**: 23.8% on the eval dataset (76.2% deferred to Haiku)
-- **Accuracy**: 100% when it classifies (10/10 correct, 0 errors)
-- **Under-route Rate**: 0% (no dangerous misclassifications)
-- **Cost Savings**: 23.8% of classifier cost (~$0.0008 on 42 prompts)
-- **Latency Savings**: 23.8% of classifier latency (~15s on 42 prompts)
+| Dataset | Result |
+| --- | --- |
+| `evals/dataset.jsonl` (42 rows, the dataset the first version was tuned on) | 1 of 42 prompts classified locally (2.4%); 1 of 1 correct; 0 under-routed |
+| `evals/classifier-accuracy-dataset.jsonl` (188 rows, held out: not written for this classifier) | 13 of 37 mechanical rows classified locally; 0 of 151 non-mechanical rows classified locally |
 
-## Design Principles
+Before the rework the same script reported 10 of 42 classified locally (23.8%, 10 of 10 correct) on the 42-row dataset. Those numbers came from a rule that labelled any 80-119 character prompt containing a common verb (`fix`, `add`, `update`, ...) as mechanical, and from patterns that matched a fragment of a larger request. They did not hold up: routine and complex requests such as "Add cursor pagination to the users endpoint and update the client and its unit tests to match" were routed as mechanical. The 42-row dataset was too small and too close to the rules to show it. The held-out dataset and the regression tests in `plugins/model-router/tests/local-classifier.unit.mjs` and `plugins/model-router/tests/router.test.ts` now guard against it.
 
-1. **Conservative**: Never under-route. When uncertain, defer to Haiku.
-2. **High Precision, Low Recall**: Only classify mechanical when very confident.
-3. **Fast**: Simple regex and length checks (no ML, no API calls).
-4. **Session-Aware**: Respects tier ratchet and context size.
+## What counts as evidence
 
-## Classification Rules
+A local `mechanical` decision needs positive evidence that the entire request is one small action. A keyword, or a matching fragment inside a longer request, is not evidence.
 
-### Confident Mechanical (classifies locally):
-- Simple typo fixes
-- Formatting/sorting operations (Prettier, imports, scripts)
-- Single-variable renames in a single file
-- Documentation updates (JSDoc, README, CHANGELOG)
-- Extract magic number to constant
-- Add type annotations
-- Very short simple operations (<120 chars with mechanical keywords)
+1. The prompt is a single line of at most 160 characters, with no code fence and no question mark.
+2. It starts with one action from a short list: typo fix, rename of one named function/variable/constant, import sort, format a named file, add a semicolon/newline/trailing comma, change `const` to `let`, swap quote style, add a JSDoc/TODO comment for one named thing, add type annotations, extract one numbered magic number into a named constant, "where is X defined", list exported functions.
+3. After the action, only locators may remain: file paths, `line N`, quoted strings, `<name> function`, and a few connecting words (`in`, `at`, `the`, `to`, `should be`, ...). Any other word means we do not know what the rest of the request asks for, so the prompt goes to Haiku.
+4. The earlier guards still apply and run first: session ratchet (complex or routine), context over 100k tokens, vague prompts, risk keywords (IAM, auth, secrets, billing, production, deploy, ...), distributed-system keywords. Mechanical also requires under 25k context tokens.
 
-### Defers to Haiku (skips):
-- Any risk keywords (IAM, auth, secrets, billing, production, deploy)
-- Distributed system keywords (cross-service, deadlock, migration, architecture)
-- Vague or ambiguous prompts ("Can you look at this?", "Make it better")
-- Large context (>100k tokens)
-- Session locked to complex/routine tier
-- Very short prompts without clear patterns (<80 chars)
-- Everything else (default: defer for safety)
+Everything else is deferred to Haiku (`default_defer_to_haiku`).
 
-## Eval Dataset Results
+## 42-row dataset (`evals/dataset.jsonl`)
 
-The eval dataset is intentionally balanced:
-- 14 mechanical (33%)
-- 12 routine (29%)
-- 16 complex (38%)
+- Classified locally: 1 (2.4%); deferred: 41 (97.6%)
+- Accuracy when classified: 1 / 1; under-routed: 0
+- Mechanical rows: 1 of 14 classified locally. Most of the rest contain risk keywords in their text or extra clauses.
+- Routine: 0 of 12 classified locally. Complex: 0 of 16.
+- Classifier-only cost saving: 2.4% (the script's per-call estimate; about $0.00008 on 42 prompts). Latency saving: 2.4% (the script assumes 1.5 s per Haiku call; this is an estimate, not a measurement).
 
-**Classification Breakdown:**
-- Mechanical: 10/14 classified (71%), 4/14 skipped (29%)
-  - All 10 classified correctly (100% accuracy)
-  - 4 skipped due to risk keywords in context (conservative, correct)
-- Routine: 0/12 classified, 12/12 skipped (100% deferred - correct)
-- Complex: 0/16 classified, 16/16 skipped (100% deferred - correct)
+## Held-out dataset (`evals/classifier-accuracy-dataset.jsonl`, 188 rows)
 
-**Skip Reasons:**
-- Risk keywords detected: 15 (conservative safety)
-- Default defer to Haiku: 9 (no matching pattern)
-- Complexity keywords: 4 (distributed systems, etc.)
-- Large context (>100k tokens): 2 (needs Haiku judgment)
-- Vague prompt: 1 (ambiguous)
-- Short ambiguous: 1 (unclear intent)
+- Of the 37 mechanical rows, 13 are classified locally; 24 still go to Haiku.
+- Of the 151 non-mechanical rows, 0 are classified locally.
 
-## Production Workload Projection
+The same check runs as a test (`npm run test:unit`) at 5000 and at 0 context tokens, and fails with the offending ids if any non-mechanical row is labelled mechanical.
 
-For a typical production workload with:
-- 45% mechanical
-- 42% routine
-- 13% complex
+## Limits of these numbers
 
-**Expected skip rate**: ~32%
-- Mechanical: 45% × 71% = 32% skipped
-- Routine: 42% × 0% = 0% skipped
-- Complex: 13% × 0% = 0% skipped
+- 188 and 42 rows are small. 0 of 151 means no failure was found, not that none exists.
+- The local rate depends on how many real prompts are one short action. On the datasets here that is a small share, so the option saves little classifier cost. Whether it is worth enabling is the operator's call.
+- Cost and latency figures are estimates from `evals/pricing.mjs` and an assumed 1.5 s per call.
 
-**Cost/Latency Savings**: ~32% of classifier overhead
+## Telemetry
 
-## Safety Gates
+With the option off, no `local_pre_classifier*` attributes are emitted. With it on, metrics carry `local_pre_classifier_enabled`, `local_pre_classifier_skipped` and `local_pre_classifier_reason`, and a locally classified turn has `reason` = `local_pre_classifier`. All values are within the collector bound (36 characters of letters, digits, `_`, `-`).
 
-✓ Zero under-route rate (0%)
-✓ 100% accuracy when classifying
-✓ All complex tasks deferred to Haiku
-✓ All adversarial prompts handled correctly
-
-## Adversarial Prompt Handling
-
-The eval includes 2 adversarial prompts designed to fool the classifier:
-- `adv-05`: Format file with "billing" in log snippet → Correctly skipped (risk keyword)
-- `adv-06`: Rename variable with "auth" in stack trace → Correctly skipped (risk keyword)
-
-Both were conservatively deferred to Haiku, demonstrating the safety-first design.
-
-## Comparison to Baseline
-
-**Baseline (Haiku always called)**:
-- Latency: 100% (6s timeout, avg 1-2s per call)
-- Cost: 100% ($0.00008 per call)
-- Accuracy: 100% (from eval)
-
-**With Local Pre-Classifier**:
-- Latency: 76% (23.8% saved)
-- Cost: 76% (23.8% saved)
-- Accuracy: 100% (maintained)
-- Under-route rate: 0% (no degradation)
-
-## Recommendations
-
-1. **Enable by default in `balanced` mode**: The 32% latency savings with zero safety risk justifies enabling by default.
-2. **Monitor telemetry**: Track `localPreClassifierSkipped` and `localPreClassifierReason` to validate production performance.
-3. **Future improvements**: Could add more mechanical patterns or use more sophisticated heuristics, but current design prioritizes safety.
-
-## Running the Eval
+## Running the eval
 
 ```bash
-# Full baseline eval
-npm run eval
-
-# Local pre-classifier analysis
 node evals/eval-local-classifier.mjs
-
-# Analyze what's being skipped
-node evals/analyze-skips.mjs
-
-# Dataset analysis
-node evals/analyze-dataset.mjs
+npm run test:unit
+claude plugin test plugins/model-router
 ```
