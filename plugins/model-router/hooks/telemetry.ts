@@ -53,6 +53,7 @@ export interface RouterMetricEvent {
   promptCharLen?: number;
   reason?: string;
   struggleScore?: number;
+  signalTypeCount?: number;
   toolErrorCount?: number;
   consecutiveToolErrors?: number;
   testFailureCount?: number;

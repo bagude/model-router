@@ -23,6 +23,9 @@ export interface StruggleSignals {
   fileEditMap: Map<string, number>;
   abortCount: number;
   lastEscalationTurn: number;
+  // Turn count at which an escalation was deferred by thinking history; the next turn's steps run
+  // at effort high (prompt.submit would otherwise reset the effort before that step).
+  effortBoostTurn: number;
 }
 
 export interface RouteState {
@@ -75,6 +78,7 @@ function createInitialStruggleSignals(): StruggleSignals {
     fileEditMap: new Map(),
     abortCount: 0,
     lastEscalationTurn: -999,
+    effortBoostTurn: -1,
   };
 }
 

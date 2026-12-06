@@ -23,14 +23,14 @@ import {
 // @ts-expect-error Node native TypeScript requires explicit .ts extensions
 import { appendLocalMetric, buildSafeMetric, retainLatestJsonl, toTelemetryLogPayload, utf8Bytes } from './telemetry.ts';
 import type { MetricSink, RouterMetricEvent } from './telemetry.ts';
-// @ts-expect-error Node native TypeScript requires explicit .ts extensions
 import {
-  detectStruggle,
-  shouldAllowEscalation,
-  detectToolError,
-  detectTestFailure,
-  detectUserCorrection,
+  STRUGGLE_THRESHOLDS,
   detectFileEdit,
+  detectStruggle,
+  detectTestFailure,
+  detectToolError,
+  detectUserCorrection,
+  shouldAllowEscalation,
   // @ts-expect-error Node native TypeScript requires explicit .ts extensions
 } from './struggle-detection.ts';
 
@@ -237,7 +237,7 @@ export function register(on: any, options?: RegisterOptions): void {
   // usage is the sum over every step of the turn, so adding cache reads across steps would count
   // the same cached context once per API call.
   let lastStepContextTokens: number | undefined;
-  let lastToolSucceeded = true;
+  let lastToolSucceeded = true; // struggle tracking: was the previous tool call free of errors
 
   const contextFromUsage = (usage: any): number | undefined => {
     if (!usage || typeof usage !== 'object') return undefined;
@@ -704,6 +704,9 @@ export function register(on: any, options?: RegisterOptions): void {
     if (state.effort) {
       patched.effort = state.effort;
     }
+    if (enableStruggleEscalation && state.struggleSignals.effortBoostTurn === state.turnCount) {
+      patched.effort = 'high';
+    }
 
     return yield* forwardStep(next, patched, true);
   });
@@ -808,46 +811,89 @@ export function register(on: any, options?: RegisterOptions): void {
       );
     }
 
-    // Struggle escalation logic
-    if (enableStruggleEscalation && ranOnHaiku && shouldAllowEscalation(state, modelUsed)) {
+    // Struggle escalation (opt-in experiment). Acts only after a turn that ran on Haiku.
+    if (
+      enableStruggleEscalation &&
+      mode !== 'off' &&
+      ranOnHaiku &&
+      shouldAllowEscalation(state, modelUsed as string)
+    ) {
       const detection = detectStruggle(state);
-      
+      const signalFields = {
+        struggleScore: detection.score,
+        signalTypeCount: detection.reasons.length,
+        toolErrorCount: detection.signals.toolErrorCount,
+        consecutiveToolErrors: detection.signals.consecutiveToolErrors,
+        testFailureCount: detection.signals.testFailureCount,
+        userCorrectionCount: detection.signals.userCorrectionCount,
+        fileChurnCount: detection.signals.fileChurnCount,
+        abortCount: detection.signals.abortCount,
+      };
+
       if (detection.shouldEscalate) {
         const prevTier = state.tier;
-        state.tier = 'routine';
-        state.effort = 'medium';
-        state.source = 'struggle_escalation';
-        state.escalatedByStruggle = true;
-        state.struggleSignals.lastEscalationTurn = state.turnCount;
-        
-        await emit(
-          $,
-          sinks,
-          buildSafeMetric({
-            eventType: 'struggle_escalation',
-            sessionHash: state.sessionHash,
-            mode,
-            strategy,
-            fromTier: prevTier,
-            toTier: 'routine',
-            modelRequested: 'sonnet',
-            struggleScore: detection.score,
-            toolErrorCount: detection.signals.toolErrorCount,
-            consecutiveToolErrors: detection.signals.consecutiveToolErrors,
-            testFailureCount: detection.signals.testFailureCount,
-            userCorrectionCount: detection.signals.userCorrectionCount,
-            fileChurnCount: detection.signals.fileChurnCount,
-            abortCount: detection.signals.abortCount,
-            reason: detection.reasons.join(','),
-          })
-        );
-        
-        if (mode === 'live') {
+        // Same gate as every other upward model move: with thinking history in the
+        // conversation, defer the switch and raise effort instead.
+        if (state.hasThinkingHistory && !allowCrossModelThinkingSwitch) {
+          state.effort = 'high';
+          // The deferral uses the cooldown too, so the notice repeats at most every few turns.
+          state.struggleSignals.lastEscalationTurn = state.turnCount;
+          state.struggleSignals.effortBoostTurn = state.turnCount;
           try {
             await $.ui.log(
-              `[model-router] Escalating to Sonnet due to struggle signals (score: ${detection.score.toFixed(1)}, reasons: ${detection.reasons.join(', ')})`
+              `[model-router] Struggle escalation to ${MODEL_BY_TIER.routine} deferred due to active thinking history (effort raised to high). Run /handoff + /clear to switch models cleanly.`
             );
           } catch {}
+          await emit(
+            $,
+            sinks,
+            buildSafeMetric({
+              eventType: 'escalation_blocked_thinking',
+              sessionHash: state.sessionHash,
+              mode,
+              strategy,
+              tier: prevTier,
+              candidateTier: 'routine',
+              effort: state.effort,
+              modelRequested: MODEL_BY_TIER.routine,
+              modelUsed: modelUsed as string,
+              reason: 'struggle_thinking_lock',
+              ...signalFields,
+            })
+          );
+        } else {
+          state.tier = 'routine';
+          state.effort = EFFORT_BY_TIER.routine;
+          state.source = 'struggle_escalation';
+          state.escalatedByStruggle = true;
+          state.struggleSignals.lastEscalationTurn = state.turnCount;
+
+          await emit(
+            $,
+            sinks,
+            buildSafeMetric({
+              eventType: 'struggle_escalation',
+              sessionHash: state.sessionHash,
+              mode,
+              strategy,
+              fromTier: prevTier,
+              toTier: 'routine',
+              modelRequested: MODEL_BY_TIER.routine,
+              reason:
+                detection.score >= STRUGGLE_THRESHOLDS.WEIGHTED_SCORE_THRESHOLD
+                  ? 'score_threshold'
+                  : 'signal_types',
+              ...signalFields,
+            })
+          );
+
+          if (mode === 'live') {
+            try {
+              await $.ui.log(
+                `[model-router] Escalating to ${MODEL_BY_TIER.routine} due to struggle signals (score ${detection.score.toFixed(1)}: ${detection.reasons.join(', ')})`
+              );
+            } catch {}
+          }
         }
       } else if (detection.score > 0) {
         await emit(
@@ -859,14 +905,8 @@ export function register(on: any, options?: RegisterOptions): void {
             mode,
             strategy,
             tier: state.tier,
-            struggleScore: detection.score,
-            toolErrorCount: detection.signals.toolErrorCount,
-            consecutiveToolErrors: detection.signals.consecutiveToolErrors,
-            testFailureCount: detection.signals.testFailureCount,
-            userCorrectionCount: detection.signals.userCorrectionCount,
-            fileChurnCount: detection.signals.fileChurnCount,
-            abortCount: detection.signals.abortCount,
-            reason: detection.reasons.join(','),
+            reason: 'below_threshold',
+            ...signalFields,
           })
         );
       }
@@ -987,52 +1027,46 @@ export function register(on: any, options?: RegisterOptions): void {
     return next(e);
   });
 
+  // Struggle signals from non-Agent tool calls. `await next(e)` returns the OUTCOME
+  // { result, deny?, isError? }; the detectors read that, and read parameters flat or nested.
+  const observeToolCall = async (e: any, next: any): Promise<any> => {
+    const outcome = await next(e);
+    const failedTest = detectTestFailure(e, outcome);
+    const failed = failedTest || detectToolError(outcome);
+    const signals = state.struggleSignals;
+
+    if (failedTest) {
+      signals.testFailureCount += 1;
+    } else if (failed) {
+      signals.toolErrorCount += 1;
+    }
+    if (failed) {
+      if (!lastToolSucceeded) {
+        signals.consecutiveToolErrors += 1;
+      }
+      lastToolSucceeded = false;
+    } else {
+      lastToolSucceeded = true;
+      signals.consecutiveToolErrors = 0;
+      const editedPath = detectFileEdit(e);
+      if (editedPath) {
+        signals.fileEditMap.set(editedPath, (signals.fileEditMap.get(editedPath) ?? 0) + 1);
+      }
+    }
+    return outcome;
+  };
+
   on('tool.call', async ($: any, e: any, next: any) => {
     const shadow = mode === 'shadow';
     const isAgentTool = e?.tool === 'Agent' || e?.name === 'Agent';
-    
-    if (
-      mode === 'off' ||
-      (shadow && !sinks.useOtel && !sinks.useJsonl && !enableStruggleEscalation) ||
-      (!isAgentTool && !enableStruggleEscalation)
-    ) {
+
+    if (mode === 'off') {
       return next(e);
     }
-
-    // Track file edits for struggle detection (non-Agent tools)
-    if (enableStruggleEscalation && !isAgentTool) {
-      const toolName = e?.tool || e?.name || '';
-      const filePath = detectFileEdit(toolName, e?.input || e);
-      if (filePath) {
-        const currentCount = state.struggleSignals.fileEditMap.get(filePath) || 0;
-        state.struggleSignals.fileEditMap.set(filePath, currentCount + 1);
-      }
-
-      const result = await next(e);
-      
-      const hasError = detectToolError(result);
-      const hasTestFailure = detectTestFailure(toolName, result);
-      
-      if (hasError) {
-        state.struggleSignals.toolErrorCount += 1;
-        if (!lastToolSucceeded) {
-          state.struggleSignals.consecutiveToolErrors += 1;
-        }
-        lastToolSucceeded = false;
-      } else {
-        lastToolSucceeded = true;
-        state.struggleSignals.consecutiveToolErrors = 0;
-      }
-      
-      if (hasTestFailure) {
-        state.struggleSignals.testFailureCount += 1;
-      }
-      
-      return result;
-    }
-
-    // Agent tool routing logic (original code)
     if (!isAgentTool) {
+      return enableStruggleEscalation ? observeToolCall(e, next) : next(e);
+    }
+    if (shadow && !sinks.useOtel && !sinks.useJsonl) {
       return next(e);
     }
 
