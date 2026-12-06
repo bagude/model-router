@@ -230,7 +230,7 @@ export class McpHub {
         };
       }
 
-      return client.callTool(toolName, toolArgs);
+      return client.callTool(toolName, toolArgs, tools);
     }
 
     return {
