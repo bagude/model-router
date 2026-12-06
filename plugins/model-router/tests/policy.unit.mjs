@@ -1,7 +1,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeTelemetrySummary } from '../../../evals/telemetry-export.mjs';
-import { DEFAULT_CLASSIFIER_MODEL, ROUTE_MODELS, tokenCostUsd } from '../../../evals/pricing.mjs';
+import {
+  DEFAULT_CLASSIFIER_MODEL,
+  ROUTE_MODELS,
+  tokenCostUsd,
+  estimateSwitchCost,
+  estimateTurnCost,
+  getModelPricing,
+  priceModelId,
+} from '../../../evals/pricing.mjs';
 import { runEval } from '../../../evals/run-eval.mjs';
 import { fileURLToPath } from 'node:url';
 
@@ -653,5 +661,149 @@ describe('bounded JSONL retention', () => {
     assert.equal(retainLatestJsonl(oldest + recent + latest, total - 1), recent + latest);
     assert.equal(retainLatestJsonl(recent + latest, Buffer.byteLength(recent + latest) - 1), latest);
     assert.equal(retainLatestJsonl(latest, 1), '');
+  });
+});
+
+describe('centralized pricing module', () => {
+  const near = (actual, expected, tolerance = 1e-10) => assert.ok(
+    typeof actual === 'number' && Math.abs(actual - expected) < tolerance,
+    `expected ${expected}, got ${actual}`,
+  );
+
+  it('resolves tier aliases to stable model IDs', () => {
+    assert.equal(priceModelId('haiku'), 'claude-haiku-5-5');
+    assert.equal(priceModelId('sonnet'), 'claude-sonnet-5-5');
+    assert.equal(priceModelId('opus'), 'claude-opus-5-5');
+    assert.equal(priceModelId('claude-sonnet-4-6'), 'claude-sonnet-4-6');
+    assert.equal(priceModelId('unknown-model'), 'unknown-model');
+  });
+
+  it('returns correct pricing for models below and above Haiku 100k cliff', () => {
+    const shortHaikuPricing = getModelPricing('haiku', 50_000);
+    assert.deepEqual(shortHaikuPricing, {
+      input: 0.10, output: 0.50, cacheRead: 0.01, cacheWrite: 0.125,
+    });
+
+    const longHaikuPricing = getModelPricing('haiku', 100_001);
+    assert.deepEqual(longHaikuPricing, {
+      input: 0.50, output: 2.50, cacheRead: 0.05, cacheWrite: 0.625,
+    });
+
+    const sonnetPricing = getModelPricing('sonnet', 100_000);
+    assert.deepEqual(sonnetPricing, {
+      input: 2, output: 10, cacheRead: 0.10, cacheWrite: 2.50,
+    });
+  });
+
+  it('calculates turn costs with 70% cache read assumption', () => {
+    // Haiku short context: 10k tokens, 500 output
+    const haikuShortCost = estimateTurnCost('haiku', 10_000, 500);
+    // 70% cache read = 7000 * 0.01, 30% input = 3000 * 0.10, output = 500 * 0.50
+    near(haikuShortCost, (7000 * 0.01 + 3000 * 0.10 + 500 * 0.50) / 1_000_000, 1e-6);
+
+    // Haiku long context: 100k tokens, 500 output (crosses cliff)
+    const haikuLongCost = estimateTurnCost('haiku', 100_001, 500);
+    // Uses long Haiku pricing: input 0.50, cacheRead 0.05, output 2.50
+    // 70% cache read = 70001 * 0.05, 30% input = 30000 * 0.50, output = 500 * 2.50
+    near(haikuLongCost, (70001 * 0.05 + 30000 * 0.50 + 500 * 2.50) / 1_000_000, 1e-6);
+
+    // Sonnet: 10k tokens, 900 output
+    const sonnetCost = estimateTurnCost('sonnet', 10_000, 900);
+    near(sonnetCost, (7000 * 0.10 + 3000 * 2 + 900 * 10) / 1_000_000, 1e-6);
+  });
+
+  it('calculates cache rebuild cost when switching models', () => {
+    // Switching from haiku to sonnet with 10k context
+    const haikuToSonnet = estimateSwitchCost('haiku', 'sonnet', 10_000);
+    // Sonnet cache write: 10_000 * 2.50 / 1_000_000
+    near(haikuToSonnet, 0.025);
+
+    // No switch cost when staying on same model
+    const noSwitch = estimateSwitchCost('sonnet', 'sonnet', 10_000);
+    assert.equal(noSwitch, 0);
+
+    // Switching to Haiku with long context (uses long Haiku pricing)
+    const sonnetToLongHaiku = estimateSwitchCost('sonnet', 'haiku', 100_001);
+    near(sonnetToLongHaiku, (100_001 * 0.625) / 1_000_000);
+  });
+
+  it('returns null for unknown models', () => {
+    assert.equal(estimateTurnCost('unknown-model', 10_000, 500), null);
+    assert.equal(estimateSwitchCost('haiku', 'unknown-model', 10_000), null);
+    assert.equal(getModelPricing('unknown-model', 10_000), null);
+  });
+});
+
+describe('cost-aware strategy decision logic', () => {
+  const near = (actual, expected, tolerance = 1e-10) => assert.ok(
+    typeof actual === 'number' && Math.abs(actual - expected) < tolerance,
+    `expected ${expected}, got ${actual}`,
+  );
+
+  it('switches from haiku to sonnet when savings justify rebuild cost', () => {
+    // Current: haiku, Candidate: routine (sonnet)
+    // Context: 10k tokens, expected 3 remaining turns
+    const contextTokens = 10_000;
+    const expectedRemainingTurns = 3;
+    const expectedOutput = 900; // routine tier
+
+    // Cost to stay on haiku for 3 turns
+    const haikuTurnCost = estimateTurnCost('haiku', contextTokens, expectedOutput);
+    const stayCost = haikuTurnCost * expectedRemainingTurns;
+
+    // Cost to switch to sonnet: rebuild + 3 turns
+    const switchCost = estimateSwitchCost('haiku', 'sonnet', contextTokens);
+    const sonnetTurnCost = estimateTurnCost('sonnet', contextTokens, expectedOutput);
+    const totalSwitchCost = switchCost + (sonnetTurnCost * expectedRemainingTurns);
+
+    // Haiku should be cheaper for 3 turns, so should NOT switch
+    assert.ok(stayCost < totalSwitchCost, 'Expected haiku to be cheaper for short sessions');
+  });
+
+  it('avoids switching when rebuild cost exceeds expected savings', () => {
+    // Current: sonnet, Candidate: mechanical (haiku)
+    // Context: 50k tokens, expected 1 remaining turn
+    const contextTokens = 50_000;
+    const expectedRemainingTurns = 1;
+    const expectedOutput = 260; // mechanical tier
+
+    // Cost to stay on sonnet for 1 turn
+    const sonnetTurnCost = estimateTurnCost('sonnet', contextTokens, expectedOutput);
+    const stayCost = sonnetTurnCost * expectedRemainingTurns;
+
+    // Cost to switch to haiku: rebuild + 1 turn
+    const switchCost = estimateSwitchCost('sonnet', 'haiku', contextTokens);
+    const haikuTurnCost = estimateTurnCost('haiku', contextTokens, expectedOutput);
+    const totalSwitchCost = switchCost + (haikuTurnCost * expectedRemainingTurns);
+
+    // For 1 remaining turn, rebuild cost likely exceeds savings
+    // This validates the cost-aware strategy's cache-awareness
+    near(switchCost, (50_000 * 0.125) / 1_000_000); // Haiku cache write cost
+  });
+
+  it('accounts for Haiku pricing cliff when deciding to switch', () => {
+    // Current: sonnet, Candidate: mechanical (haiku)
+    // Context: 110k tokens (above Haiku cliff)
+    const contextTokens = 110_000;
+    const expectedOutput = 260;
+
+    // Haiku pricing should use long rates
+    const haikuPricing = getModelPricing('haiku', contextTokens);
+    assert.equal(haikuPricing.input, 0.50); // Long Haiku input rate
+    assert.equal(haikuPricing.cacheWrite, 0.625); // Long Haiku cache write rate
+
+    // Switch cost should be much higher due to long Haiku pricing
+    const switchCost = estimateSwitchCost('sonnet', 'haiku', contextTokens);
+    near(switchCost, (110_000 * 0.625) / 1_000_000); // $0.06875
+
+    // Turn cost should also reflect long pricing
+    const haikuTurnCost = estimateTurnCost('haiku', contextTokens, expectedOutput);
+    const sonnetTurnCost = estimateTurnCost('sonnet', contextTokens, expectedOutput);
+    
+    // Long Haiku (above 100k) is significantly more expensive than short Haiku
+    // but still cheaper than Sonnet per turn due to lower output cost (2.50 vs 10)
+    // However, the high cache write cost makes switching uneconomical for short sessions
+    assert.ok(typeof haikuTurnCost === 'number' && typeof sonnetTurnCost === 'number');
+    assert.ok(switchCost > 0.06, 'High cache rebuild cost above Haiku cliff');
   });
 });

@@ -13,7 +13,7 @@ export type RiskAction =
 
 export type RouterMode = 'off' | 'shadow' | 'live';
 
-export type RouterStrategy = 'subagents-only' | 'balanced' | 'aggressive';
+export type RouterStrategy = 'subagents-only' | 'balanced' | 'aggressive' | 'cost-aware';
 
 export type EffortLevel = 'low' | 'medium' | 'high';
 

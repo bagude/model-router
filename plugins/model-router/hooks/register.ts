@@ -1,8 +1,10 @@
 // @ts-expect-error Node native TypeScript requires explicit .ts extensions
 import { EFFORT_BY_TIER, MODEL_BY_TIER, RUBRIC_PROMPT, TIER_RANK } from './rubric.ts';
-import type { ClassifierJudgment, EffortLevel, RouterMode, RouterStrategy } from './rubric.ts';
+import type { ClassifierJudgment, EffortLevel, RouterMode, RouterStrategy, Tier } from './rubric.ts';
 // @ts-expect-error Node native TypeScript requires explicit .ts extensions
 import { createInitialState, maxTier, resetRouteState } from './state.ts';
+// @ts-expect-error Node native TypeScript requires explicit .ts extensions
+import { estimateSwitchCost, estimateTurnCost } from './pricing.ts';
 import {
   CONTEXT_NUDGE_TOKENS,
   CONTEXT_NUDGE_TURNS,
@@ -48,7 +50,7 @@ function resolveMode(raw?: string): RouterMode {
 }
 
 function resolveStrategy(raw?: string): RouterStrategy {
-  if (raw === 'subagents-only' || raw === 'balanced' || raw === 'aggressive') {
+  if (raw === 'subagents-only' || raw === 'balanced' || raw === 'aggressive' || raw === 'cost-aware') {
     return raw;
   }
   return 'balanced';
@@ -529,10 +531,10 @@ export function register(on: any, options?: RegisterOptions): void {
       return next(e);
     }
 
-    // --- STRATEGY: AGGRESSIVE ---
-    // Turn-1 / post-clear Haiku/Sonnet/Opus main-thread routing with real
-    // totalContextTokens < 100k ceiling, monotonic upward ratchet, effort
-    // matching, and thinking-signature safety gate.
+    // --- STRATEGY: AGGRESSIVE & COST-AWARE ---
+    // Both strategies perform Turn-1 / post-clear routing with classifier.
+    // Aggressive: monotonic upward ratchet, switches aggressively
+    // Cost-aware: switches only when expected savings exceed cache rebuild cost
     if (state.tier === 'complex') {
       state.effort = isShortApproval(rawText) ? 'low' : 'high';
       return next(e);
@@ -577,15 +579,16 @@ export function register(on: any, options?: RegisterOptions): void {
       rawText,
       sanitized,
     });
+    
     const prevTier = state.tier;
-    const nextTier = maxTier(prevTier, candidate);
-    const switchingUp = prevTier !== null && TIER_RANK[nextTier] > TIER_RANK[prevTier];
+    const switchingUp = prevTier !== null && TIER_RANK[candidate] > TIER_RANK[prevTier];
 
+    // Respect thinking history lock (both strategies)
     if (switchingUp && state.hasThinkingHistory && !allowCrossModelThinkingSwitch) {
       state.effort = 'high';
       try {
         await $.ui.log(
-          `[model-router] Escalation to ${MODEL_BY_TIER[nextTier]} deferred due to active thinking history (effort raised to high). Run /handoff + /clear to switch models cleanly.`
+          `[model-router] Escalation to ${MODEL_BY_TIER[candidate]} deferred due to active thinking history (effort raised to high). Run /handoff + /clear to switch models cleanly.`
         );
       } catch {}
       await emit(
@@ -597,12 +600,12 @@ export function register(on: any, options?: RegisterOptions): void {
           mode,
           strategy,
           tier: prevTier,
-          candidateTier: nextTier,
+          candidateTier: candidate,
           effort: state.effort,
           certainty: judgment?.certainty,
           scope: judgment?.scope,
           riskAction: judgment?.risk_action,
-          modelRequested: MODEL_BY_TIER[nextTier],
+          modelRequested: MODEL_BY_TIER[candidate],
           modelUsed: MODEL_BY_TIER[prevTier],
           classifierLatencyMs,
           promptCharLen: sanitized.charCount,
@@ -612,8 +615,84 @@ export function register(on: any, options?: RegisterOptions): void {
       return next(e);
     }
 
-    state.tier = nextTier;
-    state.effort = EFFORT_BY_TIER[nextTier];
+    // Strategy-specific decision logic
+    let finalTier: Tier;
+    let costReason: string;
+
+    if (strategy === 'aggressive') {
+      // Aggressive: monotonic upward ratchet
+      const nextTier = maxTier(prevTier, candidate);
+      finalTier = nextTier;
+      costReason = classifierFailed
+        ? 'classifier_fallback'
+        : switchingUp
+          ? 'tier_escalated'
+          : 'classified';
+    } else {
+      // Cost-aware: switch only if expected savings exceed rebuild cost
+      const currentTier = prevTier ?? 'routine'; // Default to routine if no tier set
+      const currentModel = MODEL_BY_TIER[currentTier];
+      const candidateModel = MODEL_BY_TIER[candidate];
+
+      if (currentModel === candidateModel) {
+        // No switch needed
+        finalTier = currentTier;
+        costReason = 'same_tier';
+      } else {
+        // Estimate expected output tokens based on tier
+        const expectedOutputByTier: Record<Tier, number> = {
+          mechanical: 260,
+          routine: 900,
+          complex: 1850,
+        };
+        const expectedOutput = expectedOutputByTier[candidate];
+
+        // Estimate expected remaining turns (simple heuristic)
+        const baseRemainingTurns = candidate === 'complex' ? 5 : candidate === 'routine' ? 3 : 1;
+        const contextAdjustment = state.totalContextTokens > 50_000 ? 0.5 : 1;
+        const expectedRemainingTurns = Math.max(1, Math.round(baseRemainingTurns * contextAdjustment));
+
+        const contextTokens = state.totalContextTokens || 4000;
+
+        // Calculate switch cost (cache rebuild on new model)
+        const switchCost = estimateSwitchCost(currentModel, candidateModel, contextTokens);
+
+        if (switchCost === null) {
+          // Can't price, fall back to classifier tier
+          finalTier = candidate;
+          costReason = 'pricing_unavailable';
+        } else {
+          // Calculate cost of staying on current model for remaining turns
+          const stayCost = estimateTurnCost(currentModel, contextTokens, expectedOutput);
+          const switchTurnCost = estimateTurnCost(candidateModel, contextTokens, expectedOutput);
+
+          if (stayCost === null || switchTurnCost === null) {
+            finalTier = candidate;
+            costReason = 'pricing_unavailable';
+          } else {
+            // Total cost if we stay: remaining turns on current model
+            const totalStayCost = stayCost * expectedRemainingTurns;
+
+            // Total cost if we switch: rebuild + remaining turns on new model
+            const totalSwitchCost = switchCost + (switchTurnCost * expectedRemainingTurns);
+
+            const savings = totalStayCost - totalSwitchCost;
+
+            // Switch only if savings exceed a small threshold (avoid churn for tiny savings)
+            const savingsThresholdUsd = 0.0001; // $0.0001 = 0.01 cents
+            const shouldSwitch = savings > savingsThresholdUsd;
+            
+            finalTier = shouldSwitch ? candidate : currentTier;
+            costReason = shouldSwitch
+              ? `expected_savings_${(savings * 1000000).toFixed(0)}u_over_${expectedRemainingTurns}t`
+              : `switch_too_expensive_deficit_${(Math.abs(savings) * 1000000).toFixed(0)}u`;
+          }
+        }
+      }
+    }
+
+    state.tier = finalTier;
+    state.effort = EFFORT_BY_TIER[finalTier];
     state.source = classifierFailed ? 'fallback' : 'router';
 
     await emit(
@@ -624,26 +703,27 @@ export function register(on: any, options?: RegisterOptions): void {
         sessionHash: state.sessionHash,
         mode,
         strategy,
-        tier: nextTier,
+        tier: finalTier,
         candidateTier: candidate,
         effort: state.effort,
         certainty: judgment?.certainty,
         scope: judgment?.scope,
         riskAction: judgment?.risk_action,
-        modelRequested: MODEL_BY_TIER[nextTier],
+        modelRequested: MODEL_BY_TIER[finalTier],
         classifierLatencyMs,
         promptCharLen: sanitized.charCount,
-        reason: classifierFailed
-          ? 'classifier_fallback'
-          : switchingUp
-            ? 'tier_escalated'
-            : 'classified',
+        reason: costReason,
       })
     );
+    
     if (mode === 'live') {
       try {
+        const prefix = strategy === 'cost-aware' && prevTier !== null && finalTier !== prevTier
+          ? `switching ${MODEL_BY_TIER[prevTier]} → `
+          : '';
+        const suffix = strategy === 'cost-aware' ? ` [${costReason}]` : '';
         await $.ui.log(
-          `[model-router] ${MODEL_BY_TIER[nextTier]} (${nextTier}, effort=${state.effort})`
+          `[model-router] ${prefix}${MODEL_BY_TIER[finalTier]} (${finalTier}, effort=${state.effort})${suffix}`
         );
       } catch {}
     }
