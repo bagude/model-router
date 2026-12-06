@@ -157,6 +157,9 @@ export function computeTelemetrySummary(records) {
   const tierCounts = { haiku: 0, sonnet: 0, opus: 0 };
   const subagentTierCounts = { haiku: 0, sonnet: 0, opus: 0 };
   let subagentPreservedExplicit = 0;
+  const shadowWorkerCandidates = { haiku: 0, sonnet: 0, opus: 0 };
+  let shadowWorkerDecisions = 0;
+  let shadowWorkerPreservedExplicit = 0;
   let totalMainTurns = 0;
   let totalSubagentCalls = 0;
   let manualOverrides = 0;
@@ -203,6 +206,14 @@ export function computeTelemetrySummary(records) {
     }
     if (eventType === 'escalation_blocked_thinking') {
       blockedThinkingEscalations++;
+    }
+
+    if (eventType === 'subagent_shadow_decision' || eventType === 'model_router_subagent_shadow_decision') {
+      shadowWorkerDecisions++;
+      const candidate = normalizeModelTier({ model: rec.candidateModel ?? rec.candidate_model });
+      if (candidate) shadowWorkerCandidates[candidate]++;
+      if (rec.reason === 'explicit_model') shadowWorkerPreservedExplicit++;
+      continue;
     }
 
     const isSubagent =
@@ -295,6 +306,9 @@ export function computeTelemetrySummary(records) {
       opus: pct(subagentTierCounts.opus, totalSubagentCalls),
     },
     subagentTierCounts,
+    shadowWorkerDecisions,
+    shadowWorkerCandidates,
+    shadowWorkerPreservedExplicit,
     cacheReadInputPct: pct(totalCacheReadTokens, totalInputPool),
     tokens: {
       input: totalInputTokens,
@@ -495,6 +509,13 @@ export function formatReport(summary, sourceLabel, recordCount) {
     `  Opus   (complex):       ${String(summary.subagentTierCounts.opus).padStart(4)} calls (${f1(summary.subagentTierSharePct.opus)}%)`,
     `  Explicit models kept:   ${summary.subagentPreservedExplicit}`,
     '',
+    ...(summary.shadowWorkerDecisions ? [
+      '--- Shadow Worker Candidates (not applied) ---',
+      `  Evaluated:             ${summary.shadowWorkerDecisions}`,
+      `  Haiku / Sonnet / Opus: ${summary.shadowWorkerCandidates.haiku} / ${summary.shadowWorkerCandidates.sonnet} / ${summary.shadowWorkerCandidates.opus}`,
+      `  Explicit models kept:  ${summary.shadowWorkerPreservedExplicit}`,
+      '',
+    ] : []),
     '--- Quality, Cache & Safety Signals ---',
     `  Cache-read input share: ${f1(summary.cacheReadInputPct)}%`,
     `  Manual /model override: ${f1(summary.manualOverrideRatePct)}% (${summary.manualOverrides}/${summary.totalMainTurns})`,

@@ -33,7 +33,9 @@ function asPluginRecord(payload: any): {
   return { to: payload?.to, event: String(payload?.event ?? ''), attributes: attrs };
 }
 
-function setupStubs(on: any, fakeFiles?: Record<string, string>) {
+function setupStubs(
+  on: any, fakeFiles?: Record<string, string>, shellResult?: (e: any) => unknown,
+) {
   const uiLogs: string[] = [];
   const telemetry: Array<{ to: unknown; event: string; attributes: Record<string, unknown> }> = [];
   const submittedPrompts: string[] = [];
@@ -69,6 +71,9 @@ function setupStubs(on: any, fakeFiles?: Record<string, string>) {
   });
   on('tool.call', (_$: any, e: any) => {
     allowedTools.push(e);
+    if ((e?.tool === 'Bash' || e?.tool === 'PowerShell') && (e.command === 'npm run build' || e.command === 'npm test')) {
+      return shellResult ? shellResult(e) : { result: { stdout: 'built', interrupted: false } };
+    }
     return { result: 'ok' };
   });
   on('turn.complete', (_$: any, e: any) => ({ text: String(e?.answer ?? 'ok') }));
@@ -201,10 +206,15 @@ describe('app-builder-guard plugin integration scenarios', () => {
   );
 
   test(
-    'Scenario 3 (Phase 3 Verify & Ship): blocks git push after source edits until build/test runs',
+    'Scenario 3 (Phase 3 Verify & Ship): only a successful foreground build after the latest edit lifts the gate',
     { options: { mode: 'enforce', specFirst: false } },
     async ($: any, on: any) => {
-      const { allowedTools, uiLogs } = setupStubs(on);
+      let buildOutput: any = {};
+      const { allowedTools, uiLogs } = setupStubs(on, undefined, () => buildOutput);
+      const push = { tool: 'Bash', command: 'git push origin main' };
+      const build = { tool: 'Bash', command: 'npm run build' };
+      const denied = async () =>
+        expect((await callToolExpectDeny($, push)).includes('unverified_push_or_deploy')).toBe(true);
 
       await $.session.start({ cwd: '/workspace' });
       await $.tool.call({
@@ -212,23 +222,30 @@ describe('app-builder-guard plugin integration scenarios', () => {
         file_path: 'src/app/page.tsx',
         content: 'export default function App() { return "hi"; }',
       });
-      expect(allowedTools.length).toBe(1);
-
-      // Turn complete without verify emits friendly tip
       await $.turn.complete({ answer: 'Done!' });
       expect(uiLogs.some((l) => l.includes('Run /ship or ask Claude to verify'))).toBe(true);
+      await denied();
 
-      // git push blocked before verification
-      const denyPush = await callToolExpectDeny($, {
-        tool: 'Bash',
-        command: 'git push origin main',
-      });
-      expect(denyPush.includes('verify_and_ship:unverified_push_or_deploy')).toBe(true);
+      for (const outcome of [
+        { result: 'Exit code 1', isError: true },
+        { result: { stdout: '', exitCode: 2 } },
+        { result: { stdout: '', backgroundTaskId: 'running' } },
+        { result: { stdout: '', interrupted: true } },
+        { result: { stdout: '', timedOutAfterMs: 500 } },
+        { result: 'unknown result shape' },
+      ]) {
+        buildOutput = outcome;
+        await $.tool.call(build);
+        await denied();
+      }
 
-      // Running npm run build clears dirty gate -> git push now succeeds!
-      await $.tool.call({ tool: 'Bash', command: 'npm run build' });
-      await $.tool.call({ tool: 'Bash', command: 'git push origin main' });
-      expect(allowedTools.length).toBe(3);
+      buildOutput = { result: { stdout: '', interrupted: false } };
+      await $.tool.call(build);
+      await $.tool.call(push);
+      expect(allowedTools.at(-1)?.command).toBe(push.command);
+
+      await $.tool.call({ tool: 'Edit', file_path: 'src/app/page.tsx', old_string: 'hi', new_string: 'bye' });
+      await denied();
     }
   );
 

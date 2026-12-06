@@ -39,6 +39,7 @@ export interface RouterMetricEvent {
   scope?: Scope;
   riskAction?: RiskAction;
   modelRequested?: string;
+  candidateModel?: string;
   modelUsed?: string;
   inputTokens?: number;
   totalContextTokens?: number;

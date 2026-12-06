@@ -9,7 +9,7 @@ Built for teams where **non-developers (PMs, Ops, Finance, Analysts, HR) build i
    - Scans incoming prompts for pasted API keys/tokens and warns immediately.
    - Hard-blocks hardcoded secrets (`sk-ant-...`, `AKIA...`, `ghp_...`, DB URLs with passwords), fake hardcoded passwords (`password === "admin123"`), writing `.env` directly, committing `.env`, or dropping raw `.csv`/`.xlsx` files into tracked app paths.
    - Silently captures out-of-band git snapshots before edits (never polluting `git log` or staging!) so non-devs can roll back anytime with `/undo`.
-3. **Phase 3 — Live Verify & Deploy-Ready Gate (`verifyAndShip`):** Tracks edited source files, blocks `git push` / `gh pr create` / deploy commands until a build, test, or `/health` verification passes, and ships `/ship` to package a clean IT handoff summary in `.claude/brief.md`.
+3. **Phase 3 — Live Verify & Deploy-Ready Gate (`verifyAndShip`):** Tracks edited source files, blocks `git push` / `gh pr create` / deploy commands until a build, test, or `/health` verification passes, and ships `/ship` to package a clean IT handoff summary in `.claude/brief.md`. Verification must complete successfully in the foreground after the latest tracked source edit. Use checks that return a nonzero exit status on failure (for example, `curl --fail`). Keep independent CI checks on the revision you deploy; this session guardrail is not a CI gate.
 
 Pairs seamlessly with [`golden-path`](../golden-path/README.md) (approved frameworks) and [`mcp-hub`](../mcp-hub/README.md) (plain-English company data access).
 

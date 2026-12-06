@@ -47,6 +47,12 @@ claude --plugin-dir ./plugins/model-router \
 
 `turn_complete` reports `modelUsed` as the model the turn ran on (the engine's resolved id when the router left it alone, the routed alias such as `haiku` when live routing rewrote it), never the router's pick, so shadow data shows the real model.
 
+Shadow mode also evaluates Agent launches when telemetry is enabled. The
+`subagent_shadow_decision` records report the proposed `candidateModel`, not a
+model the worker was assigned or ran on. Agent calls and explicit model pins
+stay untouched. Unspecified workers can incur a Haiku classifier call even
+in shadow; set telemetry to `none` to skip worker shadow evaluation.
+
 ## Inline Developer Controls
 
 - **Inline pins:** Include `#haiku`, `#sonnet`, or `#opus` in a prompt to lock the session to that model with 0 classifier calls.
