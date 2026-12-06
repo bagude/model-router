@@ -37,6 +37,7 @@ claude --plugin-dir ./plugins/model-router
 | `allowCrossModelThinkingSwitch` | `boolean` | `false` *(default)* \| `true` | Permits mid-session upward model switching after thinking blocks appear in history (`aggressive` strategy) |
 | `telemetry` | `string` | `"otel"` *(default)* \| `"jsonl"` \| `"both"` \| `"none"` | `otel` sends metadata-only `model_router_*` records to the operator's telemetry collector via `$.telemetry.log({ to: "collector", event, attributes })`; `jsonl` appends them to a local file; never logs prompt text |
 | `jsonlPath` | `string` | absolute path *(default: `model-router-metrics.jsonl` in the plugin's data folder)* | Where `jsonl` / `both` write. Keeps the latest whole records in one file up to 3.5 MB (Claude Code 2.1.333+). Any old `<path>.1` archive is left untouched; use OTEL for durable collection. Read it with `npm run telemetry:report -- --input <path>` |
+| `enableStruggleEscalation` | `boolean` | `false` *(default)* \| `true` | Experiment, unmeasured. After a Haiku turn, moves the session to Sonnet when struggle signals add up; acts only on sessions already on Haiku. See `STRUGGLE_ESCALATION.md`. |
 
 Options are read only from `userConfig` / `pluginConfigs`. A mod runs with no Node `process`, so environment variables cannot set them. To try a mode with `--plugin-dir`, pass it in settings:
 

@@ -49,7 +49,7 @@
     "enableStruggleEscalation": {
       "type": "boolean",
       "title": "Enable Struggle Escalation (Experimental)",
-      "description": "Opt-in experiment: automatically escalate from Haiku to Sonnet when multiple struggle signals are detected (repeated errors, failing tests, user corrections, file thrashing, aborts). Default: false.",
+      "description": "Opt-in experiment, unmeasured. After a turn that ran on Haiku, move the session to Sonnet when struggle signals add up (failing tests, tool errors, rejected replies, repeated edits of one file, aborts). Acts only on sessions whose main thread is on Haiku (aggressive strategy, or a Haiku base model). Deferred while thinking history exists. Default: false.",
       "sensitive": false
     }
   }

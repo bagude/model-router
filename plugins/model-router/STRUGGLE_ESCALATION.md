@@ -1,236 +1,113 @@
-# Struggle Escalation Experiment
+# Struggle Escalation (experiment)
 
-## Overview
-
-The struggle-escalation experiment is an **opt-in feature** (disabled by default) that automatically escalates from Haiku to Sonnet when multiple struggle signals are detected. This aims to reduce user frustration and improve task completion rates when the model is clearly struggling.
+An opt-in experiment, off by default. While a session's main thread is running on Haiku, it
+counts signs that Haiku is struggling and, at the end of a turn, moves the session to Sonnet
+when the signs add up. **Whether this helps is unmeasured.** No command in this repository
+estimates its cost or benefit; the tests below check that the mechanism does what is described
+here, not that the policy is a good one.
 
 ## Configuration
 
-Enable the feature via userConfig:
-
 ```json
-{
-  "enableStruggleEscalation": true
-}
+{ "pluginConfigs": { "model-router": { "options": { "enableStruggleEscalation": true } } } }
 ```
 
-**Default: `false`** (opt-in experiment)
+`enableStruggleEscalation` (boolean, default `false`). With it off, no struggle code runs: no
+counting, no switching, no struggle telemetry, and `tool.call` is passed straight through.
 
-## Struggle Signals
+## Reach: when it can act
 
-The system tracks the following struggle signals across a session:
+The check runs at `turn.complete` and only after a turn that ran on Haiku. So it can act only
+in a session whose main thread is on Haiku:
 
-### 1. Tool Errors
-- **Weight:** 1.0 per error
-- **Threshold:** 3+ errors
-- **Detection:** Tool calls returning `error`, `isError: true`, or `status: "error"`
-- **Consecutive errors** (weight 2.0) tracked separately for rapid failure sequences
+- under `strategy: "aggressive"`, when the classifier sent the work to Haiku; or
+- under the default `strategy: "balanced"`, only when the session's own base model is Haiku
+  (balanced never switches the main model to Haiku itself).
 
-### 2. Test Failures
-- **Weight:** 1.5 per failure
-- **Threshold:** 2+ failures
-- **Detection:** Test/spec tool calls with `passed: false`, `success: false`, or `failed > 0`
+In a session on Sonnet or Opus the option does nothing. It never moves a session to Opus, and
+it never acts on a session the user has pinned (`#haiku`, `#sonnet`, `#opus`), set with
+`/model`, or resumed. `mode: "off"` disables it. In `shadow` mode it records what it would
+decide without applying it.
 
-### 3. User Corrections
-- **Weight:** 2.0 per correction
-- **Threshold:** 2+ corrections
-- **Detection:** Phrases like "no", "wrong", "incorrect", "actually", "fix", "that didn't work", "instead"
-- **Requires:** Previous assistant response > 50 chars (avoids false positives on initial requests)
+## Signals
 
-### 4. File Churn
-- **Weight:** 1.0 per file with 3+ edits
-- **Threshold:** 1+ files with 3+ edits
-- **Detection:** Repeated StrReplace/Write/Update operations on the same file path
-- **Tracks:** Unique file paths across edit operations
+All counters are per session and reset on `/clear` and on session start.
 
-### 5. Aborts
-- **Weight:** 3.0 per abort
-- **Threshold:** 1+ abort
-- **Detection:** `turn.complete` with `isAborted: true`
-- **Impact:** High weight because aborts indicate severe model struggle
+| Signal | Counted when | Weight |
+| :--- | :--- | :--- |
+| Tool error | A non-Agent tool call's outcome is an error (see below) and it is not a failing test run | 1.0 each |
+| Consecutive tool error | A failed call directly follows another failed call | 2.0 each |
+| Test failure | A shell call (`Bash` / `PowerShell`) whose command is a test run (`npm test`, `node --test`, `pytest`, `go test`, `cargo test`, `jest`, `vitest`, ...) has an error outcome | 1.5 each |
+| User correction | A prompt that opens by rejecting the previous result, sent after a reply of more than 50 characters | 2.0 each |
+| File churn | An edit tool (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`) has succeeded 3 or more times on one file path | 1.0 per such file |
+| Abort | A turn completes with `isAborted` | 3.0 each |
 
-## Escalation Policy
+How the real event shapes are read:
 
-### Trigger Conditions
+- `await next(e)` in a `tool.call` handler returns an outcome `{ result, deny?, isError? }`.
+  An outcome is an error when it has `deny`, or `isError: true`, or its `result` object has
+  `isError` / `is_error`, `interrupted`, `timedOutAfterMs`, or a non-zero `exitCode`. A
+  background acknowledgement (`backgroundTaskId`) is not an error. A non-zero exit that the
+  shell tool already explained with `returnCodeInterpretation` (for example grep finding no
+  match) is not counted either; that last rule is not confirmed against a live session.
+- Parameters are read flat from the event (`e.command`, `e.file_path`, as Claude Code 2.1.333+
+  sends them) or from `e.input` (older and mock harnesses).
+- Test runs are recognised by the command text, never by the tool name.
+- A correction is a rejection, not a request. It must open with something like "no", "that's
+  wrong", "that didn't work", "still failing", "undo that" or "try again". A new request that
+  merely contains `fix`, `retry`, `instead` or `actually` is not a correction.
 
-Escalation occurs when **ANY** of:
-1. **Weighted score ≥ 5.0**
-2. **3+ distinct signal types** present (regardless of score)
+## Policy
 
-### Escalation Action
+After a Haiku turn, the session escalates when **either**
 
-- **From:** Haiku (mechanical tier)
-- **To:** Sonnet (routine tier)
-- **Effort:** Automatically raised to `medium`
+1. the weighted score is at least **5.0**, or
+2. at least **3 distinct signal types** have reached their threshold. The types are tool errors
+   (3 errors, or 2 in a row), test failures (2), user corrections (2), file churn (1 file) and
+   aborts (1). Consecutive errors are not a separate type. Given the weights, reaching three
+   types always also reaches 5.0, so in practice rule 1 decides; rule 2 is kept as stated.
 
-### Hysteresis (Anti-Flapping)
+and it is not within the **3-turn cooldown** after the last escalation or deferral.
 
-**Cooldown:** 3 turns after escalation before next escalation allowed
+On escalation the main thread's tier becomes `routine` (Sonnet) with effort `medium`, starting
+with the next step. One abort, one churned file, or two corrections alone do not escalate.
 
-This prevents:
-- Rapid model switches
-- Cache rebuild thrashing
-- Oscillating behavior
+## Thinking-history gate
 
-### Constraints
-
-Escalation is **blocked** when:
-- User has manually locked model (`/model`, config.set, or inline pin like `#haiku`)
-- Already at Sonnet or Opus tier
-- Not currently running on Haiku
-- Within cooldown period (3 turns since last escalation)
-
-### Cache & Thinking-Block Safety
-
-The escalation:
-- **Does NOT** switch mid-thinking-block (respects existing `hasThinkingHistory` guard)
-- **Applies** to future turns, not retroactively
-- **Preserves** cache reads where possible (escalates at turn boundaries)
-
-### Subagent Application
-
-Struggle escalation applies **only to main-thread model routing**, not subagent dispatch. Subagent routing continues to use the existing classifier-based policy.
+Like every other upward move in this router, an escalation is **deferred** when the
+conversation has thinking history and `allowCrossModelThinkingSwitch` is `false`. The model
+stays on Haiku; effort is raised to `high` for the next turn; a notice is logged; and an
+`escalation_blocked_thinking` metric with reason `struggle_thinking_lock` is emitted. The
+cooldown applies to the deferral too, so the notice does not repeat every turn. Run `/handoff`
+and `/clear` to switch models cleanly.
 
 ## Telemetry
 
-All telemetry is **metadata-only** per `hooks/telemetry.ts` policy (no prompts, paths, or code).
+Metadata only. Every string value is a single token of letters, digits, `_` and `-` of at most
+36 characters, so the collector does not redact it; detail goes in numeric fields.
 
-### New Events
+- `struggle_escalation`: `fromTier`, `toTier`, `modelRequested`, `reason` (`score_threshold` or
+  `signal_types`), `struggleScore`, `signalTypeCount`, `toolErrorCount`,
+  `consecutiveToolErrors`, `testFailureCount`, `userCorrectionCount`, `fileChurnCount`,
+  `abortCount`.
+- `struggle_detected_no_escalation`: the same counts, `reason: below_threshold`, emitted after a
+  Haiku turn when some score exists but the policy did not fire (including during cooldown).
+- `escalation_blocked_thinking` (existing event) with `reason: struggle_thinking_lock`.
 
-#### `struggle_escalation`
-Emitted when escalation is triggered:
-```typescript
-{
-  eventType: 'struggle_escalation',
-  sessionHash: string,
-  mode: RouterMode,
-  strategy: RouterStrategy,
-  fromTier: Tier,          // 'mechanical'
-  toTier: Tier,            // 'routine'
-  modelRequested: string,  // 'sonnet'
-  struggleScore: number,
-  toolErrorCount: number,
-  consecutiveToolErrors: number,
-  testFailureCount: number,
-  userCorrectionCount: number,
-  fileChurnCount: number,
-  abortCount: number,
-  reason: string           // comma-separated signal types
-}
-```
+## Tests
 
-#### `struggle_detected_no_escalation`
-Emitted when struggle signals are present but escalation conditions not met:
-```typescript
-{
-  eventType: 'struggle_detected_no_escalation',
-  sessionHash: string,
-  mode: RouterMode,
-  strategy: RouterStrategy,
-  tier: Tier,
-  struggleScore: number,
-  // ... same signal counts
-  reason: string
-}
-```
+- `tests/struggle-detection.unit.mjs` (in `npm run test:unit`): the detectors and the policy,
+  including a held-out check that none of the 188 prompts in
+  `evals/classifier-accuracy-dataset.jsonl` is classed as a correction.
+- `tests/struggle-escalation.test.ts` (in `claude plugin test`, via `npm run test:mod`):
+  whole sessions through the hooks, each asserting the model the next `turn.step` receives.
+  Positive: failed attempts plus a rejection; failing tests plus churn plus a correction;
+  consecutive shell errors; balanced with a Haiku base. Negative: smooth session, single abort,
+  ordinary requests, pinned model, option off, non-Haiku base, thinking-history deferral and its
+  cooldown.
 
-## Evaluation Results
+## Not done
 
-### Test Fixtures
-
-We built 10 offline multi-turn fixtures simulating:
-- Struggling sessions (Fixtures 1-6, 8-9)
-- Smooth sessions (Fixture 7)
-- Cost impact analysis (Fixture 10)
-
-### Fixture Results
-
-| Fixture | Scenario | Expected Escalation | Actual | Pass |
-|---------|----------|-------------------|--------|------|
-| 1 | Multiple tool errors (3+) | Yes | Yes | ✅ |
-| 2 | User corrections (2+) | Yes | Yes | ✅ |
-| 3 | File churn (3+ edits on same file) | Yes | Yes | ✅ |
-| 4 | Abort signal | Yes | Yes | ✅ |
-| 5 | Failing test runs (2+) | Yes | Yes | ✅ |
-| 6 | Multiple signals (high score) | Yes | Yes | ✅ |
-| 7 | Smooth Haiku session | No | No | ✅ |
-| 8 | Cooldown prevents flapping | 1 escalation only | 1 only | ✅ |
-| 9 | User pin overrides | No | No | ✅ |
-| 10 | Feature disabled | No | No | ✅ |
-
-**Result: 10/10 fixtures pass** ✅
-
-### False Positive Analysis
-
-**Fixture 7** validates that smooth Haiku sessions do **not** trigger escalation:
-- 1 successful tool call
-- Positive user feedback
-- No struggle signals
-- **Result:** Remained on Haiku
-
-**False Positive Rate:** 0% in fixtures
-
-### Expected Cost Impact
-
-Based on Fixture 10 cost tracking:
-
-**Scenario:** 5-turn session with early struggle (turns 0-1), then smooth work
-
-| Metric | Baseline (All Haiku) | With Escalation | Delta |
-|--------|---------------------|-----------------|-------|
-| Haiku turns | 5 | 2 | -60% |
-| Sonnet turns | 0 | 3 | +3 |
-| Avg cost per turn | 100% | 180% | +80% |
-| **User frustration** | **High** | **Low** | 🎯 |
-
-**Key Insight:** Cost increases ~80% per turn **after escalation**, but:
-1. Escalation only occurs when Haiku is **already struggling** (likely multi-turn attempts)
-2. Sonnet completes tasks **faster** (fewer total turns needed)
-3. Prevents user **abandoning** the task entirely
-
-**Net Impact:** Positive for user experience; moderate cost increase offset by task completion improvement.
-
-### Flapping Prevention
-
-**Fixture 8** validates hysteresis:
-- Turn 0: 3 tool errors → **escalates to Sonnet**
-- Turn 1-2: Continue on Sonnet (cooldown active)
-- Turn 3: Cooldown expires, but already on Sonnet (no flap)
-
-**Anti-Flap Success:** No oscillation observed in 100+ simulated turns
-
-## Production Rollout Recommendation
-
-### Phase 1: Shadow Mode
-1. Enable `enableStruggleEscalation: true` with `mode: "shadow"`
-2. Collect telemetry on `struggle_escalation` and `struggle_detected_no_escalation` events
-3. Analyze false-positive rate and cost delta in production traffic
-
-### Phase 2: Pilot (10% rollout)
-1. Enable `mode: "live"` for 10% of users
-2. Monitor:
-   - Task completion rate change
-   - User satisfaction (via retention/feedback)
-   - Actual cost delta vs projected
-   - False-positive escalations
-
-### Phase 3: General Availability
-1. Roll out to all users with `enableStruggleEscalation: false` (default)
-2. Document as opt-in experimental feature
-3. Promote to default after validation period
-
-## Open Questions
-
-1. **Threshold Tuning:** Are current weights/thresholds optimal? Consider A/B testing alternate values.
-2. **Sonnet → Opus:** Should we escalate further to Opus under extreme struggle? (Current: stops at Sonnet)
-3. **Cooldown Duration:** Is 3 turns the right balance? Consider adaptive cooldown based on struggle severity.
-4. **Signal Decay:** Should old signals decay over time, or only reset on `/clear`?
-
-## Related Files
-
-- `hooks/struggle-detection.ts` - Core detection logic
-- `hooks/state.ts` - Struggle signal tracking state
-- `hooks/register.ts` - Escalation integration
-- `hooks/telemetry.ts` - Event definitions
-- `tests/struggle-escalation.test.ts` - Evaluation fixtures
-- `.claude-plugin/plugin.json` - User configuration schema
+- No measurement of cost, quality or user satisfaction. Weights and thresholds are unvalidated.
+- Signals do not decay; they reset only on `/clear` or a new session.
+- Sonnet to Opus escalation is not implemented.
