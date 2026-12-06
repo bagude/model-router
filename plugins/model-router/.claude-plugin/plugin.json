@@ -45,6 +45,12 @@
       "title": "JSONL Metrics Path",
       "description": "Absolute path of the JSONL metrics file when telemetry is jsonl or both. Empty: model-router-metrics.jsonl in the plugin's data folder.",
       "sensitive": false
+    },
+    "enableLocalPreClassifier": {
+      "type": "boolean",
+      "title": "Enable Local Pre-Classifier",
+      "description": "Enable the local pre-classifier to skip obvious mechanical tasks without calling Haiku. Conservative: only skips when very confident. Defaults to false.",
+      "sensitive": false
     }
   }
 }

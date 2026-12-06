@@ -23,6 +23,9 @@ import {
 // @ts-expect-error Node native TypeScript requires explicit .ts extensions
 import { appendLocalMetric, buildSafeMetric, retainLatestJsonl, toTelemetryLogPayload, utf8Bytes } from './telemetry.ts';
 import type { MetricSink, RouterMetricEvent } from './telemetry.ts';
+// @ts-expect-error Node native TypeScript requires explicit .ts extensions
+import { tryLocalClassify } from './local-classifier.ts';
+import type { LocalClassifierResult } from './local-classifier.ts';
 
 export interface RegisterOptions {
   mode?: RouterMode;
@@ -31,6 +34,7 @@ export interface RegisterOptions {
   telemetry?: 'otel' | 'jsonl' | 'both' | 'none';
   jsonlPath?: string;
   jsonlSink?: MetricSink;
+  enableLocalPreClassifier?: boolean;
 }
 
 // `$.fs.read` answers at most 4 MiB, and an append is a read plus a whole-file
@@ -218,6 +222,7 @@ export function register(on: any, options?: RegisterOptions): void {
   const strategy = resolveStrategy(options?.strategy);
   const telemetryMode = resolveTelemetryMode(options?.telemetry);
   const allowCrossModelThinkingSwitch = options?.allowCrossModelThinkingSwitch ?? false;
+  const enableLocalPreClassifier = options?.enableLocalPreClassifier ?? false;
 
   const state = createInitialState();
   let lastStepModel: string | undefined;
@@ -449,28 +454,55 @@ export function register(on: any, options?: RegisterOptions): void {
         rawText,
         state.lastAssistantTail || undefined
       );
-      const startMs = Date.now();
+
+      // Try local pre-classifier first if enabled
+      let localResult: LocalClassifierResult | null = null;
       let judgment: ClassifierJudgment | null = null;
       let classifierFailed = false;
+      let classifierLatencyMs = 0;
+      let skippedHaiku = false;
 
-      try {
-        const response = await $.model.complete({
-          model: 'haiku',
-          effort: 'low',
-          prompt: [{ text: RUBRIC_PROMPT }, { text: payload }],
-          maxTokens: 90,
-          timeoutMs: 6000,
+      if (enableLocalPreClassifier) {
+        localResult = tryLocalClassify(rawText, sanitized, {
+          currentTier: state.tier,
+          totalContextTokens: state.totalContextTokens,
+          turnCount: state.turnCount,
         });
-        judgment = parseClassifierJson(extractCompletionText(response));
-        if (!judgment) {
-          classifierFailed = true;
+
+        if (localResult.decision !== 'skip') {
+          // Local classifier made a confident decision
+          skippedHaiku = true;
+          // Synthesize a judgment matching the local decision
+          judgment = {
+            tier: localResult.decision,
+            certainty: 'high',
+            scope: 'local',
+            risk_action: 'none',
+          };
         }
-      } catch {
-        classifierFailed = true;
-        judgment = null;
       }
 
-      const classifierLatencyMs = Date.now() - startMs;
+      // Fall back to Haiku if local classifier skipped or is disabled
+      if (!skippedHaiku) {
+        const startMs = Date.now();
+        try {
+          const response = await $.model.complete({
+            model: 'haiku',
+            effort: 'low',
+            prompt: [{ text: RUBRIC_PROMPT }, { text: payload }],
+            maxTokens: 90,
+            timeoutMs: 6000,
+          });
+          judgment = parseClassifierJson(extractCompletionText(response));
+          if (!judgment) {
+            classifierFailed = true;
+          }
+        } catch {
+          classifierFailed = true;
+          judgment = null;
+        }
+        classifierLatencyMs = Date.now() - startMs;
+      }
       const nextEffort: EffortLevel = evaluateEffort(judgment, rawText, sanitized);
       state.effort = nextEffort;
 
@@ -508,11 +540,16 @@ export function register(on: any, options?: RegisterOptions): void {
           modelRequested: escalatedOpus ? MODEL_BY_TIER.complex : undefined,
           classifierLatencyMs,
           promptCharLen: sanitized.charCount,
+          localPreClassifierEnabled: enableLocalPreClassifier,
+          localPreClassifierSkipped: skippedHaiku,
+          localPreClassifierReason: localResult?.reason,
           reason: classifierFailed
             ? 'classifier_fallback'
-            : escalatedOpus
-              ? 'risk_action_opus'
-              : 'effort_modulated',
+            : skippedHaiku
+              ? `local_pre_classifier:${localResult?.reason}`
+              : escalatedOpus
+                ? 'risk_action_opus'
+                : 'effort_modulated',
         })
       );
 
@@ -547,28 +584,55 @@ export function register(on: any, options?: RegisterOptions): void {
       rawText,
       state.lastAssistantTail || undefined
     );
-    const startMs = Date.now();
+
+    // Try local pre-classifier first if enabled
+    let localResult: LocalClassifierResult | null = null;
     let judgment: ClassifierJudgment | null = null;
     let classifierFailed = false;
+    let classifierLatencyMs = 0;
+    let skippedHaiku = false;
 
-    try {
-      const response = await $.model.complete({
-        model: 'haiku',
-        effort: 'low',
-        prompt: [{ text: RUBRIC_PROMPT }, { text: payload }],
-        maxTokens: 90,
-        timeoutMs: 6000,
+    if (enableLocalPreClassifier) {
+      localResult = tryLocalClassify(rawText, sanitized, {
+        currentTier: state.tier,
+        totalContextTokens: state.totalContextTokens,
+        turnCount: state.turnCount,
       });
-      judgment = parseClassifierJson(extractCompletionText(response));
-      if (!judgment) {
-        classifierFailed = true;
+
+      if (localResult.decision !== 'skip') {
+        // Local classifier made a confident decision
+        skippedHaiku = true;
+        // Synthesize a judgment matching the local decision
+        judgment = {
+          tier: localResult.decision,
+          certainty: 'high',
+          scope: 'local',
+          risk_action: 'none',
+        };
       }
-    } catch {
-      classifierFailed = true;
-      judgment = null;
     }
 
-    const classifierLatencyMs = Date.now() - startMs;
+    // Fall back to Haiku if local classifier skipped or is disabled
+    if (!skippedHaiku) {
+      const startMs = Date.now();
+      try {
+        const response = await $.model.complete({
+          model: 'haiku',
+          effort: 'low',
+          prompt: [{ text: RUBRIC_PROMPT }, { text: payload }],
+          maxTokens: 90,
+          timeoutMs: 6000,
+        });
+        judgment = parseClassifierJson(extractCompletionText(response));
+        if (!judgment) {
+          classifierFailed = true;
+        }
+      } catch {
+        classifierFailed = true;
+        judgment = null;
+      }
+      classifierLatencyMs = Date.now() - startMs;
+    }
     const candidate = evaluateJudgment(judgment, {
       lastInputTokens: state.lastInputTokens,
       totalContextTokens: state.totalContextTokens,
@@ -633,11 +697,16 @@ export function register(on: any, options?: RegisterOptions): void {
         modelRequested: MODEL_BY_TIER[nextTier],
         classifierLatencyMs,
         promptCharLen: sanitized.charCount,
+        localPreClassifierEnabled: enableLocalPreClassifier,
+        localPreClassifierSkipped: skippedHaiku,
+        localPreClassifierReason: localResult?.reason,
         reason: classifierFailed
           ? 'classifier_fallback'
-          : switchingUp
-            ? 'tier_escalated'
-            : 'classified',
+          : skippedHaiku
+            ? `local_pre_classifier:${localResult?.reason}`
+            : switchingUp
+              ? 'tier_escalated'
+              : 'classified',
       })
     );
     if (mode === 'live') {
@@ -957,36 +1026,62 @@ export function register(on: any, options?: RegisterOptions): void {
 
     const subText = decision.promptText ?? '';
     const { sanitized: subSanitized, payload: subPayload } = buildClassifierPayload(subText);
-    const startMs = Date.now();
-    let subJudgment: ClassifierJudgment | null = null;
 
-    try {
-      const response = await $.model.complete({
-        model: 'haiku',
-        effort: 'low',
-        prompt: [{ text: RUBRIC_PROMPT }, { text: subPayload }],
-        maxTokens: 90,
-        timeoutMs: 4000,
+    // Try local pre-classifier for subagents too
+    let localResult: LocalClassifierResult | null = null;
+    let subJudgment: ClassifierJudgment | null = null;
+    let classifierLatencyMs = 0;
+    let skippedHaiku = false;
+
+    if (enableLocalPreClassifier) {
+      localResult = tryLocalClassify(subText, subSanitized, {
+        currentTier: null, // Subagents start fresh
+        totalContextTokens: 0,
+        turnCount: 0,
       });
-      subJudgment = parseClassifierJson(extractCompletionText(response));
-    } catch {
-      await emit(
-        $,
-        sinks,
-        buildSafeMetric({
-          eventType,
-          sessionHash: state.sessionHash,
-          mode,
-          strategy,
-          classifierLatencyMs: Date.now() - startMs,
-          promptCharLen: subSanitized.charCount,
-          reason: 'subagent_classifier_error',
-        })
-      );
-      return next(e);
+
+      if (localResult.decision !== 'skip') {
+        skippedHaiku = true;
+        subJudgment = {
+          tier: localResult.decision,
+          certainty: 'high',
+          scope: 'local',
+          risk_action: 'none',
+        };
+      }
     }
 
-    const classifierLatencyMs = Date.now() - startMs;
+    if (!skippedHaiku) {
+      const startMs = Date.now();
+      try {
+        const response = await $.model.complete({
+          model: 'haiku',
+          effort: 'low',
+          prompt: [{ text: RUBRIC_PROMPT }, { text: subPayload }],
+          maxTokens: 90,
+          timeoutMs: 4000,
+        });
+        subJudgment = parseClassifierJson(extractCompletionText(response));
+      } catch {
+        await emit(
+          $,
+          sinks,
+          buildSafeMetric({
+            eventType,
+            sessionHash: state.sessionHash,
+            mode,
+            strategy,
+            classifierLatencyMs: Date.now() - startMs,
+            promptCharLen: subSanitized.charCount,
+            localPreClassifierEnabled: enableLocalPreClassifier,
+            localPreClassifierSkipped: false,
+            reason: 'subagent_classifier_error',
+          })
+        );
+        return next(e);
+      }
+      classifierLatencyMs = Date.now() - startMs;
+    }
     const subTier = evaluateJudgment(subJudgment, {
       lastInputTokens: 0,
       totalContextTokens: 0,
@@ -1012,7 +1107,14 @@ export function register(on: any, options?: RegisterOptions): void {
         ...proposedModel(subModel),
         classifierLatencyMs,
         promptCharLen: subSanitized.charCount,
-        reason: subJudgment ? 'classified_subagent' : 'subagent_classifier_fallback',
+        localPreClassifierEnabled: enableLocalPreClassifier,
+        localPreClassifierSkipped: skippedHaiku,
+        localPreClassifierReason: localResult?.reason,
+        reason: skippedHaiku
+          ? `local_pre_classifier:${localResult?.reason}`
+          : subJudgment
+            ? 'classified_subagent'
+            : 'subagent_classifier_fallback',
       })
     );
 
