@@ -1522,3 +1522,100 @@ describe('model-router plugin integration scenarios', () => {
     }
   );
 });
+
+describe('cost-aware strategy never under-routes', () => {
+  function classifierStub(on: any, verdicts: Array<Record<string, string>>) {
+    let calls = 0;
+    on('model.complete', () => {
+      const v = verdicts[Math.min(calls, verdicts.length - 1)];
+      calls += 1;
+      return { value: { isAnswered: true, text: JSON.stringify(v) } };
+    });
+  }
+
+  function recordSteps(on: any, stepEvents: any[]) {
+    on('turn.step', async function* (_$: any, e: any) {
+      stepEvents.push(e);
+      yield { kind: 'text', index: 0, text: 'ok' };
+      return { answer: 'ok', toolUses: [], usage: { inputTokens: 1500, outputTokens: 90 } };
+    });
+  }
+
+  test(
+    'cost-aware turn 1 with an IAM risk action routes to opus/high like aggressive',
+    { options: { strategy: 'cost-aware' } },
+    async ($: any, on: any) => {
+      setupCommonStubs(on);
+      const stepEvents: any[] = [];
+      classifierStub(on, [
+        { tier: 'complex', certainty: 'high', scope: 'cross_service', risk_action: 'iam_auth_change' },
+      ]);
+      recordSteps(on, stepEvents);
+
+      await $.command.run({ command: 'clear', args: '' });
+      await $.prompt.submit({
+        text: 'Update our production AWS IAM deploy role policy to restrict kms:Decrypt to the prod-releases bucket only.',
+      });
+      await consumeTurnStep($, { model: 'sonnet', messages: [] });
+
+      expect(stepEvents[0].model).toBe('opus');
+      expect(stepEvents[0].effort).toBe('high');
+    }
+  );
+
+  test(
+    'cost-aware turn 1 deadlock diagnosis routes to opus/high like aggressive',
+    { options: { strategy: 'cost-aware' } },
+    async ($: any, on: any) => {
+      setupCommonStubs(on);
+      const stepEvents: any[] = [];
+      classifierStub(on, [
+        { tier: 'complex', certainty: 'high', scope: 'cross_service', risk_action: 'none' },
+      ]);
+      recordSteps(on, stepEvents);
+
+      await $.command.run({ command: 'clear', args: '' });
+      await $.prompt.submit({
+        text: 'Checkout deadlocks under load across checkout-service and inventory-worker. Diagnose the distributed lock ordering issue and redesign the queue.',
+      });
+      await consumeTurnStep($, { model: 'sonnet', messages: [] });
+
+      expect(stepEvents[0].model).toBe('opus');
+      expect(stepEvents[0].effort).toBe('high');
+    }
+  );
+
+  test(
+    'cost-aware escalates from haiku to opus when turn 2 is complex',
+    { options: { strategy: 'cost-aware' } },
+    async ($: any, on: any) => {
+      setupCommonStubs(on);
+      const stepEvents: any[] = [];
+      classifierStub(on, [
+        { tier: 'mechanical', certainty: 'high', scope: 'local', risk_action: 'none' },
+        { tier: 'complex', certainty: 'high', scope: 'cross_service', risk_action: 'none' },
+      ]);
+      recordSteps(on, stepEvents);
+
+      await $.command.run({ command: 'clear', args: '' });
+      await $.prompt.submit({ text: 'Rename helper parseDate to parseIsoDate in src/utils/dates.ts' });
+      await consumeTurnStep($, { model: 'sonnet', messages: [] });
+      await $.turn.complete({
+        answer: 'ok',
+        model: 'haiku',
+        usage: { inputTokens: 1500, outputTokens: 90 },
+        stepCount: 1,
+      });
+      expect(stepEvents[0].model).toBe('haiku');
+      expect(stepEvents[0].effort).toBe('low');
+
+      await $.prompt.submit({
+        text: 'Checkout deadlocks under load across checkout-service and inventory-worker. Diagnose the distributed lock ordering issue and redesign the queue.',
+      });
+      await consumeTurnStep($, { model: 'sonnet', messages: [] });
+
+      expect(stepEvents[1].model).toBe('opus');
+      expect(stepEvents[1].effort).toBe('high');
+    }
+  );
+});

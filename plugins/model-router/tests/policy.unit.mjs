@@ -807,3 +807,40 @@ describe('cost-aware strategy decision logic', () => {
     assert.ok(switchCost > 0.06, 'High cache rebuild cost above Haiku cliff');
   });
 });
+
+describe('decideCostAwareTier invariants', () => {
+  it('never blocks an upward move, holds on thinking history, stays between previous and candidate', async () => {
+    const { decideCostAwareTier } = await import('../hooks/cost-aware.ts');
+    const tiers = ['mechanical', 'routine', 'complex'];
+    const rank = { mechanical: 0, routine: 1, complex: 2 };
+    for (const previous of [null, ...tiers]) {
+      for (const candidate of tiers) {
+        for (const hasThinkingHistory of [true, false]) {
+          for (const contextTokens of [0, 4_000, 60_000, 150_000]) {
+            const label = `prev=${previous} cand=${candidate} think=${hasThinkingHistory} ctx=${contextTokens}`;
+            const { tier } = decideCostAwareTier({
+              previous,
+              candidate,
+              hasThinkingHistory,
+              allowCrossModelSwitch: false,
+              contextTokens,
+            });
+            if (previous === null) {
+              assert.equal(tier, candidate, label);
+              continue;
+            }
+            if (rank[candidate] > rank[previous]) {
+              assert.equal(tier, candidate, label);
+            }
+            if (rank[candidate] < rank[previous] && hasThinkingHistory) {
+              assert.equal(tier, previous, label);
+            }
+            const lo = Math.min(rank[previous], rank[candidate]);
+            const hi = Math.max(rank[previous], rank[candidate]);
+            assert.ok(rank[tier] >= lo && rank[tier] <= hi, label);
+          }
+        }
+      }
+    }
+  });
+});
