@@ -380,6 +380,53 @@ describe("lint.mjs security & governance rules", () => {
     assert.ok(dupPrec.errors.some((e) => e.includes("Duplicate")));
   });
 
+  it("warns on sample sources offline and rejects them before upload", () => {
+    const tmpDist = makeTempDir("cc-router-deploy-");
+    const runLint = (...args) => spawnSync(
+      process.execPath,
+      [path.join(__dirname, "lint.mjs"), "--dist", tmpDist, ...args],
+      { encoding: "utf8" }
+    );
+    try {
+      renderAll({ distDir: tmpDist });
+      const offline = runLint();
+      assert.equal(offline.status, 0);
+      assert.match(offline.stderr, /still uses the sample "org\/model-router"/);
+
+      const sample = runLint("--deploy-owner", "actual-company");
+      assert.equal(sample.status, 1);
+      assert.match(sample.stderr, /\[Deploy\]\[pilot-live\].*sample/);
+      assert.match(sample.stderr, /\[Deploy\]\[pilot-shadow\].*sample/);
+      assert.match(sample.stderr, /\[Deploy\]\[prod-rollout\].*sample/);
+
+      for (const group of ["pilot-live", "pilot-shadow", "prod-rollout"]) {
+        const file = path.join(tmpDist, `${group}.json`);
+        const config = JSON.parse(fs.readFileSync(file, "utf8"));
+        for (const { source } of Object.values(config.extraKnownMarketplaces)) {
+          source.repo = "actual-company/team-router";
+          if (group.startsWith("pilot-")) source.ref = "pilot-verified-ref";
+        }
+        fs.writeFileSync(file, JSON.stringify(config));
+      }
+
+      const deployed = runLint("--deploy-owner", "ACTUAL-company");
+      assert.equal(deployed.status, 0, deployed.stderr);
+      const wrongOwner = runLint("--deploy-owner", "another-company");
+      assert.equal(wrongOwner.status, 1);
+      assert.match(wrongOwner.stderr, /must use a GitHub repository owned by "another-company"/);
+
+      const pilotPath = path.join(tmpDist, "pilot-live.json");
+      const pilot = JSON.parse(fs.readFileSync(pilotPath, "utf8"));
+      delete pilot.extraKnownMarketplaces["model-router-pilot"].source.ref;
+      fs.writeFileSync(pilotPath, JSON.stringify(pilot));
+      const missingRef = runLint("--deploy-owner", "actual-company");
+      assert.equal(missingRef.status, 1);
+      assert.match(missingRef.stderr, /\[Deploy\]\[pilot-live\].*must explicitly declare its GitHub ref/);
+    } finally {
+      fs.rmSync(tmpDist, { recursive: true, force: true });
+    }
+  });
+
   it("CLI exits 1 when any rendered config violates security rules", () => {
     const tmpDist = makeTempDir("cc-router-lint-cli-");
     try {
