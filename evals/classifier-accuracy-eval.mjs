@@ -1,10 +1,13 @@
 #!/usr/bin/env node
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import {
   buildClassifierPayload,
+  evaluateJudgment,
   parseClassifierJson,
 } from '../plugins/model-router/hooks/policy.ts';
 import { RUBRIC_PROMPT } from '../plugins/model-router/hooks/rubric.ts';
@@ -29,6 +32,10 @@ function parseArgs(argv) {
     dataset: path.join(path.dirname(fileURLToPath(import.meta.url)), 'classifier-accuracy-dataset.jsonl'),
     cache: null,
     live: false,
+    viaCli: false,
+    canary: false,
+    maxCostUsd: 0.25,
+    concurrency: 4,
     json: false,
     help: false,
     liveModel: process.env.ORG_ROUTER_EVAL_MODEL || 'claude-haiku-5-5',
@@ -37,6 +44,15 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === '--live') {
       opts.live = true;
+    } else if (arg === '--via-cli') {
+      opts.viaCli = true;
+    } else if (arg === '--canary') {
+      opts.canary = true;
+    } else if (arg === '--max-cost-usd') {
+      opts.maxCostUsd = Number(argv[++i]);
+      if (!(opts.maxCostUsd > 0)) throw new Error('--max-cost-usd needs a positive number');
+    } else if (arg === '--concurrency') {
+      opts.concurrency = Math.max(1, Number(argv[++i]) || 1);
     } else if (arg === '--json') {
       opts.json = true;
     } else if (arg === '--help' || arg === '-h') {
@@ -131,6 +147,123 @@ async function classifyLive(payload, model) {
   return textBlock?.text ?? '';
 }
 
+// ---------------------------------------------------------------------------
+// --via-cli: send each prompt through the local Claude Code CLI instead of the
+// HTTP API, so the eval can run on a Claude Code login with no API key.
+//
+// This is NOT the plugin's own call path. Differences that the report states:
+//   - the CLI adds its own wrapper text around the system prompt;
+//   - there is no temperature or max-token control (the API path uses 0 and 90;
+//     the plugin uses maxTokens 90 and effort low);
+//   - effort is set to low, as the plugin does.
+// The session is isolated: safe mode, no tools, no MCP servers, no user
+// settings, an empty working directory, and none of the parent session's
+// CLAUDE* environment variables.
+const CLI_PER_CALL_BUDGET_USD = '0.02';
+const CLI_TIMEOUT_MS = 60_000;
+let cliCwd = null;
+
+function cliEnv() {
+  const env = {};
+  for (const [k, v] of Object.entries(process.env)) if (!/^CLAUDE/.test(k)) env[k] = v;
+  return env;
+}
+
+export function classifyViaCli(payload, model) {
+  cliCwd ??= fs.mkdtempSync(path.join(os.tmpdir(), 'classifier-accuracy-'));
+  const args = [
+    '-p',
+    '--model', model,
+    '--system-prompt', RUBRIC_PROMPT,
+    '--tools', '',
+    '--effort', 'low',
+    '--safe-mode',
+    '--strict-mcp-config',
+    '--setting-sources', 'project',
+    '--disable-slash-commands',
+    '--no-session-persistence',
+    '--no-chrome',
+    '--permission-prompts', 'none',
+    '--output-format', 'json',
+    '--max-budget-usd', CLI_PER_CALL_BUDGET_USD,
+  ];
+  return new Promise((resolve) => {
+    const child = spawn('claude', args, { cwd: cliCwd, shell: false, stdio: ['pipe', 'pipe', 'pipe'], env: cliEnv() });
+    let stdout = '';
+    let timedOut = false;
+    child.stdout.on('data', (d) => { stdout += d.toString('utf8'); });
+    child.stderr.on('data', () => {});
+    child.on('error', () => {});
+    const timer = setTimeout(() => { timedOut = true; try { child.kill(); } catch { /* gone */ } }, CLI_TIMEOUT_MS);
+    child.on('close', () => {
+      clearTimeout(timer);
+      let result = null;
+      try { result = JSON.parse(stdout.trim().split(/\r?\n/).filter((l) => l.startsWith('{')).at(-1) ?? ''); } catch { /* not JSON */ }
+      const failed = timedOut || !result || result.is_error === true;
+      resolve({
+        text: !failed && typeof result.result === 'string' ? result.result : '',
+        failure: timedOut ? 'timeout' : !result ? 'no_result' : result.is_error === true ? 'cli_error' : null,
+        costUsd: typeof result?.total_cost_usd === 'number' ? result.total_cost_usd : 0,
+        models: Object.keys(result?.modelUsage ?? {}),
+        apiMs: typeof result?.duration_api_ms === 'number' ? result.duration_api_ms : null,
+      });
+    });
+    child.stdin.end(payload, 'utf8');
+  });
+}
+
+// One non-dataset prompt through the CLI path: proves the multi-line rubric
+// arrives, the answer parses, and only the requested model was used.
+async function runCanary(opts) {
+  const { payload } = buildClassifierPayload('Rename the local variable tmp to buffer in parseHeader in src/http/parse.ts');
+  const r = await classifyViaCli(payload, opts.liveModel);
+  const parsed = parseClassifierJson(r.text);
+  const checks = {
+    answered: r.failure === null,
+    parses: parsed !== null,
+    onlyRequestedModel: r.models.length === 1 && r.models[0] === opts.liveModel,
+  };
+  console.log(JSON.stringify({ checks, parsed, models: r.models, costUsd: r.costUsd, apiMs: r.apiMs, raw: r.text.slice(0, 200) }, null, 2));
+  if (!Object.values(checks).every(Boolean)) {
+    throw new Error('canary failed; do not run the dataset until this is understood');
+  }
+}
+
+// Fetches a raw classifier answer for every row that the cache does not
+// already hold, appending each answer to the cache file as it arrives so an
+// interrupted run does not pay twice. Stops before the cost cap is crossed.
+async function collectViaCli(rows, opts, cache) {
+  const stats = { calls: 0, costUsd: 0, failures: [], models: new Set(), apiMs: [], reused: 0, stoppedByBudget: false };
+  const pending = rows.filter((row) => {
+    if (cache[row.id]) { stats.reused += 1; return false; }
+    return true;
+  });
+  let next = 0;
+  let reserved = 0;
+  const worker = async () => {
+    while (next < pending.length) {
+      if (stats.costUsd + reserved + Number(CLI_PER_CALL_BUDGET_USD) > opts.maxCostUsd) { stats.stoppedByBudget = true; return; }
+      const row = pending[next++];
+      reserved += Number(CLI_PER_CALL_BUDGET_USD);
+      const { payload } = buildClassifierPayload(row.prompt);
+      const r = await classifyViaCli(payload, opts.liveModel);
+      reserved -= Number(CLI_PER_CALL_BUDGET_USD);
+      stats.calls += 1;
+      stats.costUsd += r.costUsd;
+      r.models.forEach((m) => stats.models.add(m));
+      if (r.apiMs !== null) stats.apiMs.push(r.apiMs);
+      if (r.failure) {
+        stats.failures.push({ id: row.id, failure: r.failure });
+      } else {
+        cache[row.id] = r.text;
+        if (opts.cache) fs.appendFileSync(opts.cache, `${JSON.stringify({ id: row.id, raw_response: r.text })}\n`, 'utf8');
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(opts.concurrency, pending.length) }, worker));
+  return { ...stats, models: [...stats.models] };
+}
+
 function calculateCostWeightedError(expected, predicted) {
   if (expected === predicted) return 0;
   const key = `${expected}->${predicted}`;
@@ -187,6 +320,35 @@ export async function runClassifierAccuracyEval(opts) {
     });
   });
 
+  // --via-cli gathers every answer first (in parallel, cached row by row), then scores.
+  // What the router would do with each answer: the classifier's raw tier passes through the
+  // policy's floors (risk action, scope, certainty) before it becomes a route. This is the
+  // number that matters for safety; the raw tier alone understates it.
+  const routedMatrix = {};
+  TIERS.forEach((exp) => {
+    routedMatrix[exp] = {};
+    TIERS.forEach((pred) => { routedMatrix[exp][pred] = 0; });
+  });
+  const underRouted = [];
+  const recordRoute = (row, judgment, sanitized) => {
+    const routed = evaluateJudgment(judgment, {
+      lastInputTokens: 0,
+      totalContextTokens: 0,
+      allowMediumHaiku: true,
+      charCount: sanitized.charCount,
+      rawText: row.prompt,
+      sanitized,
+    });
+    routedMatrix[row.expected.tier][routed] += 1;
+    if (TIERS.indexOf(routed) < TIERS.indexOf(row.expected.tier)) {
+      underRouted.push({ id: row.id, expected: row.expected.tier, routed });
+    }
+    return routed;
+  };
+
+  const cliStats = opts.viaCli ? await collectViaCli(rows, opts, cache) : null;
+  const invalid = [];
+
   const results = [];
   const mismatches = {
     tier: [],
@@ -212,19 +374,35 @@ export async function runClassifierAccuracyEval(opts) {
     const { sanitized, payload } = buildClassifierPayload(row.prompt);
     
     let rawClassifierText;
-    if (opts.live) {
+    if (opts.viaCli) {
+      // A row the CLI could not answer (timeout, CLI error, budget stop) is scored as invalid.
+      rawClassifierText = cache[row.id] ?? '';
+    } else if (opts.live) {
       rawClassifierText = await classifyLive(payload, opts.liveModel);
       cache[row.id] = rawClassifierText;
     } else {
       rawClassifierText = cache[row.id];
       if (!rawClassifierText) {
-        throw new Error(`No cached response for ${row.id}. Run with --live first or provide --cache file.`);
+        throw new Error(`No cached response for ${row.id}. Run with --live or --via-cli first, or provide --cache file.`);
       }
     }
 
     const parsed = parseClassifierJson(rawClassifierText);
-    
-    // Handle parse failures
+
+    // An answer that does not parse is counted as wrong on every field and listed in
+    // the report. It is not folded into the confusion matrices: the defaults below are
+    // what the router falls back to, and counting them would let a failure score as a hit.
+    if (parsed === null) {
+      invalid.push(row.id);
+      recordRoute(row, null, sanitized);
+      totalCostWeightedError += calculateCostWeightedError(row.expected.tier, 'routine');
+      for (const field of ['tier', 'certainty', 'scope', 'risk_action']) {
+        mismatches[field].push({ id: row.id, expected: row.expected[field], predicted: 'invalid' });
+      }
+      results.push({ id: row.id, prompt: row.prompt, expected: row.expected, predicted: null, raw_response: rawClassifierText, matches: { tier: false, certainty: false, scope: false, risk_action: false, all: false } });
+      continue;
+    }
+    const routedTier = recordRoute(row, parsed, sanitized);
     const predictedTier = parsed?.tier ?? 'routine';
     const predictedCertainty = parsed?.certainty ?? 'medium';
     const predictedScope = parsed?.scope ?? 'local';
@@ -282,6 +460,7 @@ export async function runClassifierAccuracyEval(opts) {
         scope: predictedScope,
         risk_action: predictedRisk,
       },
+      routed_tier: routedTier,
       raw_response: rawClassifierText,
       matches: {
         tier: tierMatch,
@@ -306,12 +485,22 @@ export async function runClassifierAccuracyEval(opts) {
   }
 
   // Save cache if in live mode
-  if (opts.live && opts.cache) {
+  if ((opts.live || opts.viaCli) && opts.cache) {
     saveCache(opts.cache, results);
   }
 
   return {
-    mode: opts.live ? `live (${opts.liveModel})` : 'offline (cached)',
+    mode: opts.viaCli ? `live via Claude Code CLI (${opts.liveModel}, effort low)` : opts.live ? `live (${opts.liveModel})` : 'offline (cached)',
+    invalid,
+    cli: cliStats && {
+      calls: cliStats.calls,
+      reusedFromCache: cliStats.reused,
+      failures: cliStats.failures,
+      stoppedByBudget: cliStats.stoppedByBudget,
+      effectiveModels: cliStats.models,
+      cliCostUsd: Number(cliStats.costUsd.toFixed(6)),
+      apiMsMedian: cliStats.apiMs.length ? [...cliStats.apiMs].sort((a, b) => a - b)[Math.floor(cliStats.apiMs.length / 2)] : null,
+    },
     datasetPath: opts.dataset,
     cachePath: opts.cache,
     total,
@@ -331,6 +520,13 @@ export async function runClassifierAccuracyEval(opts) {
       certainty: certaintyMatrix,
       scope: scopeMatrix,
       risk_action: riskMatrix,
+    },
+    routing: {
+      explanation: 'Tier after the router policy (evaluateJudgment, first turn, empty context, allowMediumHaiku on) is applied to each classifier answer.',
+      matrix: routedMatrix,
+      agreement: { correct: TIERS.reduce((a, t) => a + routedMatrix[t][t], 0), total },
+      underRouted,
+      complexUnderRouted: underRouted.filter((u) => u.expected === 'complex').length,
     },
     costWeightedError: {
       total: totalCostWeightedError,
@@ -354,6 +550,13 @@ function printReport(report) {
   if (report.cachePath) {
     console.log(`Cache:               ${report.cachePath}`);
   }
+  if (report.cli) {
+    console.log(`CLI calls:           ${report.cli.calls} (reused from cache: ${report.cli.reusedFromCache}); models: ${report.cli.effectiveModels.join(', ') || 'none'}`);
+    console.log(`CLI cost estimate:   $${report.cli.cliCostUsd} (not observed billing); median API latency ${report.cli.apiMsMedian} ms`);
+    if (report.cli.failures.length) console.log(`CLI failures:        ${report.cli.failures.map((f) => `${f.id}:${f.failure}`).join(', ')}`);
+    if (report.cli.stoppedByBudget) console.log('STOPPED BY BUDGET: some rows were not sent and are scored as invalid.');
+  }
+  console.log(`Invalid answers:     ${report.invalid.length}${report.invalid.length ? ` (${report.invalid.join(', ')})` : ''} (counted as wrong on every field)`);
   console.log('');
   console.log('--- Per-Field Accuracy ---');
   console.log(`  Tier:        ${report.accuracy.tier.correct}/${report.accuracy.tier.total} (${pct(report.accuracy.tier.rate)})`);
@@ -364,6 +567,11 @@ function printReport(report) {
   console.log('');
   console.log('--- Tier Confusion Matrix ---');
   console.log(formatConfusionMatrix(report.confusionMatrices.tier, 'tier'));
+  console.log('');
+  console.log('--- Routed Tier (classifier answer + router policy) ---');
+  console.log(formatConfusionMatrix(report.routing.matrix, 'tier'));
+  console.log(`  Agreement:        ${report.routing.agreement.correct}/${report.routing.agreement.total} (${pct(report.routing.agreement.correct / report.routing.agreement.total)})`);
+  console.log(`  Under-routed:     ${report.routing.underRouted.length} (complex rows: ${report.routing.complexUnderRouted})${report.routing.underRouted.length ? ' ' + report.routing.underRouted.map((u) => `[${u.id}] ${u.expected}->${u.routed}`).join(', ') : ''}`);
   console.log('');
   console.log('--- Cost-Weighted Error Analysis ---');
   console.log(`  Total Error:    ${report.costWeightedError.total.toFixed(1)} points`);
@@ -412,6 +620,10 @@ async function main() {
       '  --dataset <path.jsonl>  Path to labeled dataset (default: classifier-accuracy-dataset.jsonl)\n' +
       '  --cache <path.jsonl>    Path to cache file for storing/loading classifier responses\n' +
       '  --live                  Call real classifier API (requires ANTHROPIC_API_KEY)\n' +
+      '  --via-cli               Call the classifier through the local Claude Code CLI (no API key)\n' +
+      '  --max-cost-usd <n>      Cost cap for --via-cli, CLI estimate (default 0.25)\n' +
+      '  --concurrency <n>       Parallel CLI calls for --via-cli (default 4)\n' +
+      '  --canary                With --via-cli: send one non-dataset prompt, print checks, exit\n' +
       '  --json                  Output JSON instead of formatted report\n' +
       '  --help, -h              Show this help message\n\n' +
       'Examples:\n' +
@@ -420,6 +632,12 @@ async function main() {
       '  # Run offline using cached results\n' +
       '  node evals/classifier-accuracy-eval.mjs --cache evals/classifier-accuracy-cache.jsonl\n'
     );
+    return;
+  }
+
+  if (opts.canary) {
+    if (!opts.viaCli) throw new Error('--canary needs --via-cli');
+    await runCanary(opts);
     return;
   }
 

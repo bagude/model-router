@@ -158,3 +158,41 @@ describe('Classifier Accuracy Evaluation', () => {
       `Dataset should include at least 5 edge cases with passive mentions, got ${edgeCases.length}`);
   });
 });
+
+// The committed cache holds one real classifier answer per dataset row (see
+// CLASSIFIER_ACCURACY.md for when and how it was recorded). Scoring it offline costs
+// nothing, so these run in CI. They gate the router POLICY, not the classifier: a policy
+// change that lets complex work route below Opus on these recorded answers fails here.
+describe('Committed classifier answers, scored offline', () => {
+  const cachePath = path.join(__dirname, 'classifier-accuracy-cache.jsonl');
+  const datasetPath = path.join(__dirname, 'classifier-accuracy-dataset.jsonl');
+  const run = () => runClassifierAccuracyEval({ dataset: datasetPath, cache: cachePath, live: false, viaCli: false });
+
+  it('has a parseable answer for every dataset row', async () => {
+    const report = await run();
+    assert.strictEqual(report.total, 188);
+    assert.deepStrictEqual(report.invalid, []);
+  });
+
+  it('never routes a complex row to mechanical, and under-routes fewer than 5% of complex rows', async () => {
+    const { routing } = await run();
+    const complexTotal = Object.values(routing.matrix.complex).reduce((a, b) => a + b, 0);
+    assert.strictEqual(routing.matrix.complex.mechanical, 0, 'a complex row was routed to mechanical');
+    assert.ok(routing.complexUnderRouted / complexTotal < 0.05,
+      `${routing.complexUnderRouted} of ${complexTotal} complex rows were routed below complex`);
+  });
+
+  it('counts an unparseable answer as wrong instead of scoring the fallback tier', async () => {
+    const tmp = path.join(fs.mkdtempSync(path.join(fs.realpathSync(process.env.TEMP ?? process.env.TMPDIR ?? '/tmp'), 'acc-')), 'cache.jsonl');
+    const lines = fs.readFileSync(cachePath, 'utf8').split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
+    // Break the answer for a row whose label is 'routine', the tier the router falls back to.
+    const victim = lines.find((r) => r.expected.tier === 'routine' && r.matches.tier);
+    victim.raw_response = 'I cannot classify this.';
+    fs.writeFileSync(tmp, lines.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    const broken = await runClassifierAccuracyEval({ dataset: datasetPath, cache: tmp, live: false, viaCli: false });
+    const base = await run();
+    assert.deepStrictEqual(broken.invalid, [victim.id]);
+    assert.strictEqual(broken.accuracy.tier.correct, base.accuracy.tier.correct - 1);
+    fs.rmSync(path.dirname(tmp), { recursive: true, force: true });
+  });
+});
