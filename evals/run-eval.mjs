@@ -17,8 +17,10 @@ const MAX_COMPLEX_TO_MECHANICAL_RATE = 0.01; // < 1%
 const MAX_COMPLEX_TO_ROUTINE_RATE = 0.05; // < 5%
 
 // Reference Anthropic API pricing ($ per 1M tokens)
+// Note: Haiku 5.5 pricing jumps 5x above 100k-token prompts ($0.10/$0.50 -> $0.50/$2.50 per MTok)
+// This table uses the under-100k pricing tier for modeling
 const PRICING_PER_M = {
-  haiku: { input: 0.8, cacheRead: 0.08, output: 4.0 },
+  haiku: { input: 0.1, cacheRead: 0.01, output: 0.5 },
   sonnet: { input: 3.0, cacheRead: 0.3, output: 15.0 },
   opus: { input: 15.0, cacheRead: 1.5, output: 75.0 },
 };
@@ -39,7 +41,7 @@ function parseArgs(argv) {
     live: false,
     json: false,
     help: false,
-    liveModel: process.env.ORG_ROUTER_EVAL_MODEL || 'claude-haiku-4-5-20251001',
+    liveModel: process.env.ORG_ROUTER_EVAL_MODEL || 'claude-haiku-5-5-20251022',
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];

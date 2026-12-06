@@ -344,7 +344,7 @@ export function generateDemoTelemetry() {
       sessionHash,
       mode: 'live',
       tier: 'mechanical',
-      model: 'claude-haiku-4-5',
+      model: 'claude-haiku-5-5',
       reason: 'classified',
       classifierLatencyMs: 145 + (i % 7) * 14,
       classifierInputTokens: 520,
@@ -442,7 +442,7 @@ export function generateDemoTelemetry() {
       sessionHash: sessions[i % sessions.length],
       isSubagent: true,
       tier: 'mechanical',
-      model: 'claude-haiku-4-5',
+      model: 'claude-haiku-5-5',
       reason: 'readonly_explore',
     });
   }
