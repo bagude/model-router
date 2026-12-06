@@ -1522,3 +1522,86 @@ describe('model-router plugin integration scenarios', () => {
     }
   );
 });
+
+describe('model-router local pre-classifier option', () => {
+  const PAGINATION = 'Add cursor pagination to the users endpoint and update the client and its unit tests to match';
+  const TYPO = "Fix the typo in README.md line 42: 'recieve' should be 'receive'";
+
+  async function run(prompt: string, answer: Record<string, string>, $: any, on: any) {
+    const { metrics } = setupCommonStubs(on);
+    const stepEvents: any[] = [];
+    let classifierCalls = 0;
+    on('model.complete', () => {
+      classifierCalls += 1;
+      return { value: { isAnswered: true, text: JSON.stringify(answer) } };
+    });
+    on('turn.step', async function* (_$: any, e: any) {
+      stepEvents.push(e);
+      yield { kind: 'text', index: 0, text: 'ok' };
+      return { answer: 'ok', toolUses: [], usage: { inputTokens: 100, outputTokens: 10 } };
+    });
+    await $.command.run({ command: 'clear', args: '' });
+    metrics.length = 0;
+    await $.prompt.submit({ text: prompt });
+    await consumeTurnStep($, { model: 'sonnet', messages: [] });
+    return { metrics, stepEvents, calls: () => classifierCalls };
+  }
+
+  const routine = { tier: 'routine', certainty: 'high', scope: 'multi_file', risk_action: 'none' };
+  const mechanical = { tier: 'mechanical', certainty: 'high', scope: 'local', risk_action: 'none' };
+
+  test(
+    'option on, balanced: multi-part request still reaches the classifier and routes sonnet/medium',
+    { options: { strategy: 'balanced', enableLocalPreClassifier: true } },
+    async ($: any, on: any) => {
+      const r = await run(PAGINATION, routine, $, on);
+      expect(r.calls()).toBe(1);
+      expect(r.stepEvents[0].model).toBe('sonnet');
+      expect(r.stepEvents[0].effort).toBe('medium');
+    }
+  );
+
+  test(
+    'option on, aggressive: multi-part request still reaches the classifier and routes sonnet/medium',
+    { options: { strategy: 'aggressive', enableLocalPreClassifier: true } },
+    async ($: any, on: any) => {
+      const r = await run(PAGINATION, routine, $, on);
+      expect(r.calls()).toBe(1);
+      expect(r.stepEvents[0].model).toBe('sonnet');
+      expect(r.stepEvents[0].effort).toBe('medium');
+    }
+  );
+
+  test(
+    'option on, balanced: unmistakable typo fix skips the classifier and gets low effort',
+    { options: { strategy: 'balanced', enableLocalPreClassifier: true } },
+    async ($: any, on: any) => {
+      const r = await run(TYPO, mechanical, $, on);
+      expect(r.calls()).toBe(0);
+      expect(r.stepEvents[0].effort).toBe('low');
+    }
+  );
+
+  test(
+    'option on, aggressive: unmistakable typo fix skips the classifier and routes haiku/low',
+    { options: { strategy: 'aggressive', enableLocalPreClassifier: true } },
+    async ($: any, on: any) => {
+      const r = await run(TYPO, mechanical, $, on);
+      expect(r.calls()).toBe(0);
+      expect(r.stepEvents[0].model).toBe('haiku');
+      expect(r.stepEvents[0].effort).toBe('low');
+    }
+  );
+
+  test(
+    'option off (default): classifier is called and no metric carries a local pre-classifier attribute',
+    { options: { strategy: 'balanced' } },
+    async ($: any, on: any) => {
+      const r = await run(TYPO, mechanical, $, on);
+      expect(r.calls()).toBe(1);
+      const keys = r.metrics.flatMap((m) => Object.keys(m.attributes));
+      expect(keys.length > 0).toBe(true);
+      expect(keys.filter((k) => /local_?pre_?classifier/i.test(k))).toEqual([]);
+    }
+  );
+});

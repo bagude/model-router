@@ -2,6 +2,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { tryLocalClassify } from '../hooks/local-classifier.ts';
+import { readFileSync } from 'node:fs';
 import { sanitizeForClassifier } from '../hooks/policy.ts';
 
 describe('tryLocalClassify', () => {
@@ -198,4 +199,49 @@ describe('tryLocalClassify', () => {
       assert.equal(result.decision, 'skip', `Should skip: "${prompt}"`);
     }
   });
+});
+
+describe('tryLocalClassify: routine and complex requests are never labelled mechanical', () => {
+  const rows = readFileSync(new URL('../../../evals/classifier-accuracy-dataset.jsonl', import.meta.url), 'utf8')
+    .split('\n')
+    .filter((line) => line.trim())
+    .map((line) => JSON.parse(line));
+
+  for (const totalContextTokens of [5000, 0]) {
+    it(`held-out dataset: no non-mechanical row is classified mechanical (context ${totalContextTokens})`, () => {
+      const offenders = rows
+        .filter((row) => row.expected.tier !== 'mechanical')
+        .filter((row) => {
+          const result = tryLocalClassify(row.prompt, sanitizeForClassifier(row.prompt), {
+            currentTier: null,
+            totalContextTokens,
+            turnCount: 0,
+          });
+          return result.decision === 'mechanical';
+        })
+        .map((row) => row.id);
+      assert.deepEqual(offenders, [], `classified mechanical but expected otherwise: ${offenders.join(', ')}`);
+    });
+  }
+
+  const multiPartPrompts = [
+    'Fix the memory leak in the worker pool that makes the service crash after a few hours of traffic',
+    'Add cursor pagination to the users endpoint and update the client and its unit tests to match',
+    'Fix the flaky checkout test that only fails under load, and find out why the retry logic hangs',
+    'Add a caching layer in front of the search service so repeated queries do not hit the database',
+    'Update the rate limiter to use a sliding window and make it safe across multiple app instances',
+    'Extract the pricing rules into a new module and rewrite the callers so discounts stack correctly',
+    'Where is the bug that makes two workers pick the same job? Fix the queue locking so it cannot happen',
+    'List all callers of parseOrder and refactor them to use the new async API with proper error handling',
+  ];
+  for (const prompt of multiPartPrompts) {
+    it(`defers: ${prompt.slice(0, 50)}`, () => {
+      const result = tryLocalClassify(prompt, sanitizeForClassifier(prompt), {
+        currentTier: null,
+        totalContextTokens: 5000,
+        turnCount: 0,
+      });
+      assert.equal(result.decision, 'skip');
+    });
+  }
 });
