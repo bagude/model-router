@@ -68,5 +68,5 @@ Register `mcp-hub` as your single MCP server in `.mcp.json` (or Claude Code `--m
 ## Run Tests
 
 ```bash
-npm test
+npm run test:unit
 ```
