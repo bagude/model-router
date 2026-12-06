@@ -900,7 +900,10 @@ export function register(on: any, options?: RegisterOptions): void {
   });
 
   on('tool.call', async ($: any, e: any, next: any) => {
-    if (mode !== 'live' || (e?.tool !== 'Agent' && e?.name !== 'Agent')) {
+    if (e?.tool !== 'Agent' && e?.name !== 'Agent') {
+      return next(e);
+    }
+    if (mode === 'off') {
       return next(e);
     }
 
@@ -918,7 +921,7 @@ export function register(on: any, options?: RegisterOptions): void {
         $,
         sinks,
         buildSafeMetric({
-          eventType: 'subagent_route',
+          eventType: mode === 'shadow' ? 'shadow_subagent' : 'subagent_route',
           sessionHash: state.sessionHash,
           mode,
           strategy,
@@ -934,7 +937,7 @@ export function register(on: any, options?: RegisterOptions): void {
         $,
         sinks,
         buildSafeMetric({
-          eventType: 'subagent_route',
+          eventType: mode === 'shadow' ? 'shadow_subagent' : 'subagent_route',
           sessionHash: state.sessionHash,
           mode,
           strategy,
@@ -943,7 +946,7 @@ export function register(on: any, options?: RegisterOptions): void {
           reason: decision.reason,
         })
       );
-      return next(withModel(decision.model));
+      return mode === 'live' ? next(withModel(decision.model)) : next(e);
     }
 
     const subText = decision.promptText ?? '';
@@ -965,7 +968,7 @@ export function register(on: any, options?: RegisterOptions): void {
         $,
         sinks,
         buildSafeMetric({
-          eventType: 'subagent_route',
+          eventType: mode === 'shadow' ? 'shadow_subagent' : 'subagent_route',
           sessionHash: state.sessionHash,
           mode,
           strategy,
@@ -992,7 +995,7 @@ export function register(on: any, options?: RegisterOptions): void {
       $,
       sinks,
       buildSafeMetric({
-        eventType: 'subagent_route',
+        eventType: mode === 'shadow' ? 'shadow_subagent' : 'subagent_route',
         sessionHash: state.sessionHash,
         mode,
         strategy,
@@ -1007,7 +1010,7 @@ export function register(on: any, options?: RegisterOptions): void {
       })
     );
 
-    return next(withModel(subModel));
+    return mode === 'live' ? next(withModel(subModel)) : next(e);
   });
 }
 
