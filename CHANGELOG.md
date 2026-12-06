@@ -12,3 +12,7 @@ Changes since [v0.2.2](https://github.com/bagude/model-router/tree/v0.2.2). The 
 - Aligned the live eval model ID and shared cost estimates ([#18](https://github.com/bagude/model-router/pull/18))
 - Kept local JSONL telemetry bounded without competing archive writes ([#19](https://github.com/bagude/model-router/pull/19))
 - Lowered the tested minimum Node.js version to 22.18.0 ([#20](https://github.com/bagude/model-router/pull/20))
+- Added a classifier accuracy evaluation with a 188-row labelled dataset; no live run has been made yet ([#22](https://github.com/bagude/model-router/pull/22))
+- Added a local telemetry dashboard, `npm run dashboard`, that renders the router's JSONL log as one self-contained HTML report ([#23](https://github.com/bagude/model-router/pull/23))
+- Added a session replay harness, `npm run replay`, that compares strategy costs on saved transcripts ([#27](https://github.com/bagude/model-router/pull/27))
+- CI now runs the Claude Code plugin checks (`validate`, `test:mod`) on Linux and Windows with a pinned CLI, runs the offline checks on Windows, and fails when a test file is not listed in the test scripts ([#28](https://github.com/bagude/model-router/issues/28))

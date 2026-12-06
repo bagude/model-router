@@ -58,3 +58,60 @@ jobs:
         run: |
           npm run ci
           npm run config:check
+
+  plugin-checks:
+    # `claude plugin validate` type-checks the hooks modules and `claude plugin test` runs the
+    # handler-level integration tests (plugins/*/tests/*.test.ts). Both run offline and need
+    # no login. Pin the CLI so a new release cannot change the result of an unrelated PR;
+    # bump CLAUDE_CODE_VERSION on purpose and keep it in step with CONTRIBUTING.md.
+    name: Claude Code plugin checks (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      CLAUDE_CODE_VERSION: "2.1.337"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 26
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+
+      - name: Install the pinned Claude Code CLI
+        shell: bash
+        run: |
+          npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+          claude --version
+
+      - name: Strict manifest and type validation
+        run: npm run validate
+
+      - name: Plugin integration tests
+        run: npm run test:mod
+
+  verify-windows:
+    name: Offline checks on Windows
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 26
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+
+      - name: Run the full offline checks
+        run: |
+          npm run ci
+          npm run config:check
+
+      - name: Replay CLI prints a report
+        shell: bash
+        run: |
+          npm run --silent replay:fixtures > replay.md
+          grep -q "always-sonnet" replay.md

@@ -5,7 +5,7 @@ Contributions are welcome—especially classifier rubric improvements, scrubbed 
 ## Prerequisites
 
 - **Node.js `>= 22.18.0`** (zero external npm dependencies; native TypeScript type-stripping and `node:test`)
-- **Claude Code `>= 2.1.324`** (tested on `2.1.333`) for `claude plugin validate --strict` and `claude plugin test`
+- **Claude Code `>= 2.1.324`** (CI pins `2.1.337`) for `claude plugin validate --strict` and `claude plugin test`
 
 ## Claude Code Mod Constraints (Important!)
 
@@ -36,6 +36,12 @@ npm run telemetry:report -- --demo
 npm run validate
 npm run test:mod
 ```
+
+### What CI runs
+
+CI runs all four groups above. Groups 1 to 3 run on Linux (Node 26 and the minimum Node) and on Windows. Group 4 runs on Linux and Windows with the Claude Code CLI pinned by `CLAUDE_CODE_VERSION` in `.github/workflows/ci.yml`; both commands are offline and need no login. To move to a newer CLI, change that one value in its own PR.
+
+A new test file must be listed in `test:unit` (for `*.unit.mjs` and `*.test.mjs`), and a plugin with `tests/*.test.ts` must be named in `test:mod`. `infra/test-inventory.test.mjs` fails the build otherwise, so a test cannot be added and then never run.
 
 ## Contributing Benchmark Cases (`evals/dataset.jsonl`)
 
