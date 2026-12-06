@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-06)
 
-Changes since [v0.2.2](https://github.com/bagude/model-router/tree/v0.2.2). The existing production pin remains unchanged until a release is tagged and approved for rollout.
+Changes since [v0.2.2](https://github.com/bagude/model-router/tree/v0.2.2). Tagged as [v0.3.0](https://github.com/bagude/model-router/tree/v0.3.0). The production rollout template stays pinned to v0.2.2 until this release is approved for rollout.
 
 - Added Golden Path for approved stacks and App Builder Guard for app planning, verification, and handoff ([#8](https://github.com/bagude/model-router/pull/8), [#9](https://github.com/bagude/model-router/pull/9)).
 - Improved Windows support, config loading, and per-step context reporting ([#10](https://github.com/bagude/model-router/pull/10)).
