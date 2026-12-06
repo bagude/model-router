@@ -17,7 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   buildClassifierPayload,
   evaluateJudgment,
@@ -391,19 +391,34 @@ async function replayTurn(turn, state, strategy, opts, classifierCache) {
     return { action: 'subagents-only', tier: 'routine', effort: 'medium', model: 'sonnet' };
   }
   
-  // For balanced, aggressive, and v0.1 strategies, we need to classify
+  if (strategy === 'balanced') {
+    // Shipped balanced (hooks/register.ts): the main thread holds its baseline model, so there
+    // is no mid-session cache rebuild. The classifier runs on every turn except short
+    // approvals and only sets effort. The one model change is a Turn-1 promotion to Opus
+    // when the classifier reports a risk action. The baseline here is Sonnet, the same as
+    // the always-sonnet arm, so the two are directly comparable.
+    const heldTier = state.tier ?? 'routine';
+    if (isShortApproval(userText)) {
+      return { action: 'effort-modulation', tier: heldTier, effort: 'low', model: MODEL_BY_TIER[heldTier] };
+    }
+    const { sanitized, payload } = buildClassifierPayload(userText, state.lastAssistantTail);
+    const judgment = await getClassification(payload, opts, classifierCache);
+    const effort = evaluateEffort(judgment, userText, sanitized);
+    const promoteToOpus =
+      state.turnCount === 0 &&
+      !state.hasThinkingHistory &&
+      Boolean(judgment) &&
+      judgment.risk_action !== 'none';
+    const tier = promoteToOpus ? 'complex' : heldTier;
+    return { action: 'balanced-route', tier, effort, model: MODEL_BY_TIER[tier] };
+  }
+
+  // For aggressive and v0.1 strategies, we need to classify
   const needsClassification = !state.lockedByUser && 
     (state.tier === null || strategy === 'aggressive' || 
      (strategy === 'v0.1' && !state.hasThinkingHistory));
   
   if (!needsClassification) {
-    // Keep current tier, but possibly modulate effort
-    if (strategy === 'balanced') {
-      const { sanitized, payload } = buildClassifierPayload(userText, state.lastAssistantTail);
-      const judgment = await getClassification(payload, opts, classifierCache);
-      const effort = evaluateEffort(judgment, userText, sanitized);
-      return { action: 'effort-modulation', tier: state.tier, effort, model: MODEL_BY_TIER[state.tier] };
-    }
     return { action: 'hold-tier', tier: state.tier, effort: state.effort, model: MODEL_BY_TIER[state.tier] };
   }
   
@@ -443,29 +458,6 @@ async function replayTurn(turn, state, strategy, opts, classifierCache) {
         deferredTier: candidateTier 
       };
     }
-  }
-  
-  if (strategy === 'balanced') {
-    // balanced: hold tier, modulate effort only
-    // Turn-1 Opus promotion for risk actions (at zero-cache-penalty boundary)
-    if (state.turnCount === 0 && judgment?.risk_action !== 'none') {
-      finalTier = 'complex';
-    } else {
-      // Otherwise, ratchet up only
-      finalTier = state.tier || candidateTier;
-      if (state.tier !== null) {
-        finalTier = maxTier(state.tier, candidateTier);
-      }
-    }
-    
-    const effort = evaluateEffort(judgment, userText, sanitized);
-    
-    return { 
-      action: 'balanced-route', 
-      tier: finalTier, 
-      effort, 
-      model: MODEL_BY_TIER[finalTier] 
-    };
   }
   
   if (strategy === 'aggressive') {
@@ -836,7 +828,9 @@ async function main() {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Compare URLs, not a URL with a raw path: `file://${process.argv[1]}` never matches on
+// Windows, where the CLI then did nothing and still exited 0.
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   main();
 }
 

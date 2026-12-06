@@ -221,3 +221,29 @@ test('extractTurns - should track API call IDs', () => {
   assert.strictEqual(turns.length, 1);
   assert.deepStrictEqual(turns[0].apiCalls, ['msg-001', 'msg-002']);
 });
+
+// Runs the real CLI, so it also covers the entry-point check on every OS: on Windows the
+// old check never matched and the command printed nothing.
+test('CLI - balanced on the fixtures matches the shipped strategy', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const stdout = execFileSync(process.execPath, [
+    path.join(__dirname, 'session-replay.mjs'),
+    '--input', path.join(__dirname, 'fixtures', 'sessions'),
+    '--cache', path.join(__dirname, 'fixtures', 'classifier-cache.json'),
+    '--strategies', 'balanced,always-sonnet',
+    '--json',
+  ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+
+  assert.ok(stdout.trim().length > 0, 'the CLI should print a report');
+  const report = JSON.parse(stdout);
+  const balanced = report.aggregate.strategies.find((s) => s.strategy === 'balanced').summary;
+
+  // Shipped balanced holds the main-thread model: no Haiku turns, no cache rebuild.
+  assert.strictEqual(balanced.modelDistribution.haiku, 0);
+  assert.strictEqual(balanced.totalCacheRebuildCost, 0);
+  // It classifies every turn except short approvals.
+  assert.ok(balanced.classifierCalls > balanced.totalTurns / 2, `classifier ran on ${balanced.classifierCalls} of ${balanced.totalTurns} turns`);
+  assert.ok(balanced.classifierCalls <= balanced.totalTurns);
+  // The only model change is the Turn-1 Opus promotion in the session that starts with a risk action.
+  assert.strictEqual(balanced.modelDistribution.opus, 4);
+});
