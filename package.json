@@ -8,7 +8,7 @@
     "node": ">=22.18.0"
   },
   "scripts": {
-    "test:unit": "node --test plugins/model-router/tests/policy.unit.mjs plugins/model-router/tests/session-start.unit.mjs plugins/mcp-hub/tests/mcp-hub.test.mjs plugins/golden-path/tests/packs.unit.mjs plugins/app-builder-guard/tests/guard.unit.mjs infra/managed-settings/managed-settings.test.mjs evals/session-replay.test.mjs",
+    "test:unit": "node --test plugins/model-router/tests/policy.unit.mjs plugins/model-router/tests/session-start.unit.mjs plugins/mcp-hub/tests/mcp-hub.test.mjs plugins/golden-path/tests/packs.unit.mjs plugins/app-builder-guard/tests/guard.unit.mjs infra/managed-settings/managed-settings.test.mjs evals/classifier-accuracy-eval.test.mjs evals/dashboard.test.mjs evals/session-replay.test.mjs",
     "test:mod": "claude plugin test plugins/model-router && claude plugin test plugins/golden-path && claude plugin test plugins/app-builder-guard",
     "validate": "claude plugin validate --strict . && claude plugin validate --strict plugins/model-router && claude plugin validate --strict plugins/mcp-hub && claude plugin validate --strict plugins/golden-path && claude plugin validate --strict plugins/app-builder-guard",
     "config:build": "node infra/managed-settings/render.mjs",
@@ -17,6 +17,7 @@
     "fleet:check": "node infra/managed-settings/check-fleet.mjs",
     "eval": "node evals/run-eval.mjs",
     "telemetry:report": "node evals/telemetry-export.mjs",
+    "dashboard": "node evals/dashboard.mjs",
     "spike:live": "node evals/phase0-live-spike.mjs",
     "replay": "node evals/session-replay.mjs",
     "replay:fixtures": "node evals/session-replay.mjs --input evals/fixtures/sessions/ --cache evals/fixtures/classifier-cache.json --markdown",
