@@ -91,13 +91,31 @@ node evals/classifier-accuracy-eval.mjs \
   --cache evals/classifier-accuracy-cache.jsonl
 ```
 
-This is fast and free, but requires a cache file from a previous `--live` run.
+This is fast and free. The repository ships a cache from a recorded run (see [Recorded Results](#recorded-results)), so this works on a fresh checkout.
+
+### Through the Claude Code CLI (no API key)
+
+Send each prompt through the local `claude` CLI, using your Claude Code login:
+
+```bash
+node evals/classifier-accuracy-eval.mjs --via-cli --canary        # one non-dataset prompt, then stop
+node evals/classifier-accuracy-eval.mjs --via-cli --max-cost-usd 0.25 \
+  --cache evals/classifier-accuracy-cache.jsonl
+```
+
+Each call is isolated: safe mode, no tools, no MCP servers, no user settings, an empty working directory, Haiku pinned at low effort. Answers are appended to the cache as they arrive, and rows already in the cache are not sent again, so an interrupted run does not pay twice. The run stops before the cost cap is crossed; rows not sent are scored as invalid.
+
+This is not the plugin's own call path. The CLI wraps the rubric in its own system text, and there is no temperature or max-token control (the API mode uses temperature 0 and 90 tokens; the plugin uses 90 tokens and low effort). Treat `--via-cli` and `--live` results as separate measurements.
 
 ### Options
 
 - `--dataset <path>`: Use a different dataset (default: `classifier-accuracy-dataset.jsonl`)
 - `--cache <path>`: Cache file for storing/loading classifier responses
 - `--live`: Call the real Haiku classifier API (requires `ANTHROPIC_API_KEY`)
+- `--via-cli`: Call the classifier through the local Claude Code CLI (no API key)
+- `--max-cost-usd <n>`: Cost cap for `--via-cli`, as estimated by the CLI (default `0.25`)
+- `--concurrency <n>`: Parallel CLI calls for `--via-cli` (default `4`)
+- `--canary`: With `--via-cli`, send one non-dataset prompt, print checks and exit
 - `--json`: Output JSON instead of formatted report
 - `--help`: Show usage information
 
@@ -201,50 +219,55 @@ ANTHROPIC_API_KEY=... node evals/classifier-accuracy-eval.mjs --live --cache imp
 # Compare results
 ```
 
-## Example Output
+## Recorded Results
 
-The figures below are placeholders that show the report layout. They are not measured results: no live run has been made yet, and no cache is committed.
+Recorded on 2026-12-06 with `--via-cli` (`claude-haiku-5-5`, low effort, Claude Code 2.1.337): 188 calls, 0 invalid answers, about $0.03 by the CLI's estimate, median API latency 1.2 s. The answers are committed in `classifier-accuracy-cache.jsonl`; reproduce every figure below, for free, with:
 
+```bash
+node evals/classifier-accuracy-eval.mjs --cache evals/classifier-accuracy-cache.jsonl
 ```
-========================================================================
-  Classifier Accuracy Evaluation Report
-========================================================================
-Mode:                live (claude-haiku-5-5)
-Dataset:             evals/classifier-accuracy-dataset.jsonl (188 prompts)
-Cache:               evals/classifier-accuracy-cache.jsonl
 
---- Per-Field Accuracy ---
-  Tier:        NNN/188 (NN.NN%)
-  Certainty:   NNN/188 (NN.NN%)
-  Scope:       NNN/188 (NN.NN%)
-  Risk Action: NNN/188 (NN.NN%)
-  All Fields:  NNN/188 (NN.NN%)
+**Read these as agreement with the labels, not as accuracy.** The labels were written by one author in one pass and have not been reviewed. This is one run through the CLI path, not the plugin's own call.
 
---- Tier Confusion Matrix ---
-Expected \ Predicted  | mechanical |  routine   |  complex   | Total
-----------------------+------------+------------+------------+------
-mechanical            |         40 |          5 |          0 |    45
-routine               |          8 |         70 |          2 |    80
-complex               |          0 |          3 |         72 |    75
+### What the router would do (classifier answer + router policy)
 
---- Cost-Weighted Error Analysis ---
-  Total Error:    45.0 points
-  Average Error:  0.225 points per prompt
-  Lower is better. Under-routing (complex->mechanical=10, complex->routine=5)
-  is penalized more heavily than over-routing (mechanical->routine=1).
+The classifier's raw tier is not the route. `evaluateJudgment` applies floors for risk action, scope and certainty first. Scored after that step (first turn, empty context):
 
---- Certainty Calibration ---
-  (Does "high" certainty predict higher accuracy?)
-    high  : 92.50% accuracy on 120 predictions
-    medium: 75.00% accuracy on 60 predictions
-    low   : 60.00% accuracy on 20 predictions
-```
+| Label  Routed | mechanical | routine | complex |
+|---|---|---|---|
+| mechanical (37) | 18 | 19 | 0 |
+| routine (71) | 1 | 60 | 10 |
+| complex (80) | 0 | 0 | 80 |
+
+- Agreement: 158 of 188 (84.0%).
+- **Under-routed: 1 of 188, and no complex row.** The one case is `acc-rout-03` ("Write unit tests for the parseDate utility"), labelled routine and routed mechanical; the label is arguable.
+- The other 29 disagreements are over-routing: 19 mechanical rows go to routine and 10 routine rows go to complex. That costs money, not quality.
+
+### Raw classifier fields
+
+| Field | Agreement |
+|---|---|
+| Tier | 143 of 188 (76.1%) |
+| Scope | 139 of 188 (73.9%) |
+| Risk action | 175 of 188 (93.1%) |
+| Certainty | 24 of 188 (12.8%) |
+| All four fields | 13 of 188 (6.9%) |
+
+- **Tier:** every mechanical row is called mechanical. 30 complex rows are called routine by the raw answer; the policy floors lift all 30 back to complex. 7 routine rows are called mechanical and 8 are called complex.
+- **Certainty is a label problem, not a classifier problem.** The dataset labels 164 of 188 rows `high`; the classifier answers `high` only 10 times and `low` 121 times. Its own certainty is informative about its tier: 100% tier agreement when it says `high` (10 rows), 82.5% on `medium` (57), 71.1% on `low` (121). The certainty labels should be reviewed before this field is used as a score.
+- **Risk action:** all 14 `prod_mutation` rows and 13 of 14 `iam_auth_change` rows are caught. the classifier puts 5 of the 14 `billing_money_path` rows in another category (4 as `prod_mutation`) or none (1).
+
+### Limits
+
+- One run, one model version, 188 synthetic prompts.
+- The routed view uses the first-turn, empty-context policy with `allowMediumHaiku` on. Later turns and large contexts route differently.
+- No measure of answer quality: this says where a prompt would be sent, not whether that model then does the work well.
 
 ## Files
 
 - `classifier-accuracy-dataset.jsonl`: Labeled dataset (188 prompts)
 - `classifier-accuracy-eval.mjs`: Evaluation runner
-- `classifier-accuracy-cache.jsonl`: Cached classifier responses (not committed)
+- `classifier-accuracy-cache.jsonl`: Recorded classifier answers for all 188 rows (committed; see Recorded Results)
 - `CLASSIFIER_ACCURACY.md`: This documentation
 
 ## Credits

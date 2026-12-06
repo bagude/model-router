@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The classifier accuracy eval can run through the Claude Code CLI (`--via-cli`, no API key), reports invalid answers instead of scoring the fallback tier, and shows the tier after the router policy is applied. First recorded run: 84.0% routed agreement with the labels on 188 prompts, 1 under-routed row, no complex row under-routed. The recorded answers are committed, so the eval scores offline for free and gates policy changes in CI.
+
 ## 0.3.0 (2026-12-06)
 
 Changes since [v0.2.2](https://github.com/bagude/model-router/tree/v0.2.2). Tagged as [v0.3.0](https://github.com/bagude/model-router/tree/v0.3.0). The production rollout template stays pinned to v0.2.2 until this release is approved for rollout.

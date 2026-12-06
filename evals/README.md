@@ -26,7 +26,12 @@ node evals/classifier-accuracy-eval.mjs --cache evals/classifier-accuracy-cache.
 ANTHROPIC_API_KEY=... node evals/classifier-accuracy-eval.mjs --live --cache evals/classifier-accuracy-cache.jsonl
 ```
 
-**Dataset**: `classifier-accuracy-dataset.jsonl` (188 labeled prompts)
+**Run through the Claude Code CLI** (no API key, uses your Claude Code login):
+```bash
+node evals/classifier-accuracy-eval.mjs --via-cli --max-cost-usd 0.25 --cache evals/classifier-accuracy-cache.jsonl
+```
+
+**Dataset**: `classifier-accuracy-dataset.jsonl` (188 labeled prompts). A recorded run is committed in `classifier-accuracy-cache.jsonl`, so the offline command above works on a fresh checkout; see `CLASSIFIER_ACCURACY.md` for the results and their limits.
 
 ---
 
