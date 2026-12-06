@@ -150,7 +150,7 @@ describe("render.mjs", () => {
 
       // Phase 5: prod-rollout
       const prod = readGroup("prod-rollout");
-      assert.equal(prod.extraKnownMarketplaces["model-router-prod"].source.ref, "v0.2.2");
+      assert.equal(prod.extraKnownMarketplaces["model-router-prod"].source.ref, "v0.3.0");
       assert.equal(prod.env?.ENABLE_TOOL_SEARCH, "auto:5");
       assert.equal(prod.extraKnownMarketplaces["model-router-prod"].autoUpdate, false);
       assert.equal(prod.enabledPlugins["model-router@model-router-prod"], true);
