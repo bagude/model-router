@@ -15,7 +15,7 @@ This evaluation addresses those gaps with a larger labeled dataset and detailed 
 
 **File**: `evals/classifier-accuracy-dataset.jsonl`
 
-**Size**: 200+ labeled prompts covering:
+**Size**: 188 labeled prompts covering:
 - All tiers: mechanical, routine, complex
 - All certainty levels: high, medium, low
 - All scopes: local, multi_file, cross_service
@@ -203,20 +203,22 @@ ANTHROPIC_API_KEY=... node evals/classifier-accuracy-eval.mjs --live --cache imp
 
 ## Example Output
 
+The figures below are placeholders that show the report layout. They are not measured results: no live run has been made yet, and no cache is committed.
+
 ```
 ========================================================================
   Classifier Accuracy Evaluation Report
 ========================================================================
 Mode:                live (claude-haiku-5-5)
-Dataset:             evals/classifier-accuracy-dataset.jsonl (200 prompts)
+Dataset:             evals/classifier-accuracy-dataset.jsonl (188 prompts)
 Cache:               evals/classifier-accuracy-cache.jsonl
 
 --- Per-Field Accuracy ---
-  Tier:        170/200 (85.00%)
-  Certainty:   155/200 (77.50%)
-  Scope:       180/200 (90.00%)
-  Risk Action: 190/200 (95.00%)
-  All Fields:  140/200 (70.00%)
+  Tier:        NNN/188 (NN.NN%)
+  Certainty:   NNN/188 (NN.NN%)
+  Scope:       NNN/188 (NN.NN%)
+  Risk Action: NNN/188 (NN.NN%)
+  All Fields:  NNN/188 (NN.NN%)
 
 --- Tier Confusion Matrix ---
 Expected \ Predicted  | mechanical |  routine   |  complex   | Total
@@ -240,7 +242,7 @@ complex               |          0 |          3 |         72 |    75
 
 ## Files
 
-- `classifier-accuracy-dataset.jsonl`: Labeled dataset (200+ prompts)
+- `classifier-accuracy-dataset.jsonl`: Labeled dataset (188 prompts)
 - `classifier-accuracy-eval.mjs`: Evaluation runner
 - `classifier-accuracy-cache.jsonl`: Cached classifier responses (not committed)
 - `CLASSIFIER_ACCURACY.md`: This documentation

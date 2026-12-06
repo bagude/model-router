@@ -26,7 +26,7 @@ node evals/classifier-accuracy-eval.mjs --cache evals/classifier-accuracy-cache.
 ANTHROPIC_API_KEY=... node evals/classifier-accuracy-eval.mjs --live --cache evals/classifier-accuracy-cache.jsonl
 ```
 
-**Dataset**: `classifier-accuracy-dataset.jsonl` (200+ labeled prompts)
+**Dataset**: `classifier-accuracy-dataset.jsonl` (188 labeled prompts)
 
 ---
 
