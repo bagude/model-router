@@ -91,6 +91,33 @@ export function formatMetricJsonl(metric: RouterMetricEvent): string {
   return `${JSON.stringify(safeRecord)}\n`;
 }
 
+// Hooks modules have no Node Buffer. Count UTF-8 bytes without splitting surrogate pairs.
+export function utf8Bytes(value: string): number {
+  if (!/[^\x00-\x7f]/.test(value)) return value.length;
+  let bytes = 0;
+  for (const ch of value) {
+    const cp = ch.codePointAt(0)!;
+    bytes += cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4;
+  }
+  return bytes;
+}
+
+// Drop oldest complete records until the active log fits. Operate on one file so its
+// caller can publish the append and retention decision with a single versioned write.
+export function retainLatestJsonl(content: string, maxBytes: number): string {
+  // UTF-8 needs at most 3 bytes per UTF-16 code unit.
+  if (content.length * 3 <= maxBytes) return content;
+  let bytes = utf8Bytes(content);
+  let start = 0;
+  while (bytes > maxBytes) {
+    const end = content.indexOf('\n', start);
+    if (end === -1) return '';
+    bytes -= utf8Bytes(content.slice(start, end + 1));
+    start = end + 1;
+  }
+  return content.slice(start);
+}
+
 // Collector record bounds (TelemetryRecordArgs in the engine's claude-code types):
 // the event name and every attribute key are at most 64 lowercase letters, digits
 // and `_`, a letter first; at most 32 attributes; a string longer than 36 chars or

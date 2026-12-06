@@ -838,19 +838,30 @@ describe('model-router plugin integration scenarios', () => {
   );
 
   test(
-    'Scenario 13: the JSONL file rotates to .1 before $.fs.read would pass 4 MiB',
+    'Scenario 13: a full JSONL file keeps recent complete records in one bounded write',
     { options: { telemetry: 'jsonl', jsonlPath: JSONL_PATH } },
     async ($: any, on: any) => {
       setupCommonStubs(on);
-      const big = `${'x'.repeat(3_499_990)}\n`;
-      const { files, writes } = fakeFs(on, { [JSONL_PATH]: big });
+      const oldest = JSON.stringify({ old: 'x'.repeat(3_499_900) });
+      const recent = JSON.stringify({ recent: true });
+      const oldArchive = '{"previous":true}\n';
+      const { files, writes } = fakeFs(on, {
+        [JSONL_PATH]: `${oldest}\n${recent}\n`,
+        [`${JSONL_PATH}.1`]: oldArchive,
+      }, { interfereOnce: '{"otherSession":true}\n' });
 
       await $.command.run({ command: 'clear', args: '' });
 
-      expect(files.get(`${JSONL_PATH}.1`)?.text === big).toBe(true);
+      expect(writes).toEqual([
+        { path: JSONL_PATH, ifVersion: 1 },
+        { path: JSONL_PATH, ifVersion: 2 },
+      ]);
+      expect(files.get(`${JSONL_PATH}.1`)?.text).toBe(oldArchive);
       const lines = (files.get(JSONL_PATH)?.text ?? '').trim().split('\n');
-      expect(lines.length).toBe(1);
-      expect(JSON.parse(lines[0] ?? '{}').eventType).toBe('session_reset');
+      expect(lines.length).toBe(3);
+      expect(JSON.parse(lines[0] ?? '{}').recent).toBe(true);
+      expect(JSON.parse(lines[1] ?? '{}').otherSession).toBe(true);
+      expect(JSON.parse(lines[2] ?? '{}').eventType).toBe('session_reset');
     }
   );
 
@@ -886,16 +897,10 @@ describe('model-router plugin integration scenarios', () => {
 
       const lines = (files.get(JSONL_PATH)?.text ?? '').trim().split('\n');
       const conditional = writes.filter((w) => typeof w.ifVersion === 'number');
-      if (conditional.length > 0) {
-        // The engine passed the stat version through: first write missed, second landed.
-        expect(conditional.length).toBe(2);
-        expect(lines.length).toBe(3);
-        expect(JSON.parse(lines[1] ?? '{}').other_session).toBe(1);
-        expect(JSON.parse(lines[2] ?? '{}').eventType).toBe('session_reset');
-      } else {
-        // Engines that drop a hook's stat version write unconditionally.
-        expect(JSON.parse(lines[lines.length - 1] ?? '{}').eventType).toBe('session_reset');
-      }
+      expect(conditional.length).toBe(2);
+      expect(lines.length).toBe(3);
+      expect(JSON.parse(lines[1] ?? '{}').other_session).toBe(1);
+      expect(JSON.parse(lines[2] ?? '{}').eventType).toBe('session_reset');
     }
   );
 
@@ -912,6 +917,22 @@ describe('model-router plugin integration scenarios', () => {
       return { answer: 'ok', toolUses: [], usage: { inputTokens: 900, outputTokens: 40 } };
     });
   }
+
+  test(
+    'an existing JSONL file without a host version is not overwritten',
+    { options: { telemetry: 'jsonl', jsonlPath: JSONL_PATH } },
+    async ($: any, on: any) => {
+      setupCommonStubs(on);
+      let writes = 0;
+      on('fs.stat', () => ({ value: { kind: 'file', size: 9 } }));
+      on('fs.write', () => {
+        writes++;
+        return { value: undefined };
+      });
+      await $.command.run({ command: 'clear', args: '' });
+      expect(writes).toBe(0);
+    }
+  );
 
   test(
     'Scenario 16: shadow mode logs the model the turn ran on, not the router pick',
