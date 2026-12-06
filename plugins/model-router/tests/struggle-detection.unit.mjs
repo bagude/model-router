@@ -275,3 +275,19 @@ describe('detectStruggle: the stated policy', () => {
     }
   });
 });
+
+describe('detectUserCorrection: a hyphenated compound is not a rejection', () => {
+  it('does not count compounds that begin with a rejection word', () => {
+    for (const text of [
+      'No-op the logger in the test environment',
+      'Wrong-password attempts should be rate limited; add that',
+      'Not-found pages need a link back to the dashboard',
+    ]) {
+      assert.equal(detectUserCorrection(text, LONG_REPLY), false, text);
+    }
+  });
+
+  it('still counts a rejection followed by a spaced dash', () => {
+    assert.equal(detectUserCorrection('No - that is not what I asked for', LONG_REPLY), true);
+  });
+});

@@ -235,6 +235,11 @@ export function detectUserCorrection(promptText: string, lastReply?: string): bo
     .replace(/^[\s"'`*_>(\[]+/, '')
     .toLowerCase()
     .replace(/[\u2018\u2019]/g, "'");
+  // A hyphenated compound is a different word, not a rejection: "No-op the logger",
+  // "Wrong-password attempts should be rate limited".
+  if (/^[a-z']+-[a-z]/.test(opening)) {
+    return false;
+  }
   return REJECTION_OPENERS.some((pattern) => pattern.test(opening));
 }
 
