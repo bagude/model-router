@@ -10,10 +10,10 @@ open demo-dashboard.html
 npm run dashboard -- --demo
 
 # Generate from your local telemetry log
-npm run dashboard -- --jsonl ~/.claude/model-router-metrics.jsonl
+npm run dashboard -- --jsonl ~/.claude/plugins/data/model-router-model-router/model-router-metrics.jsonl
 
 # Watch mode (regenerates on changes)
-npm run dashboard -- --jsonl ~/.claude/model-router-metrics.jsonl --watch
+npm run dashboard -- --jsonl ~/.claude/plugins/data/model-router-model-router/model-router-metrics.jsonl --watch
 ```
 
 ## 📊 What You Get

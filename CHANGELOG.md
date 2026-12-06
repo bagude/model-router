@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The telemetry dashboard reads real plugin logs: it counts turns by the model that ran (with a bar for models outside the three tiers), shows what the classifier proposed separately, counts effort once per turn, and no longer prints `NaN` on an empty section.
 - The classifier accuracy eval can run through the Claude Code CLI (`--via-cli`, no API key), reports invalid answers instead of scoring the fallback tier, and shows the tier after the router policy is applied. First recorded run: 84.0% routed agreement with the labels on 188 prompts, 1 under-routed row, no complex row under-routed. The recorded answers are committed, so the eval scores offline for free and gates policy changes in CI.
 
 ## 0.3.0 (2026-12-06)

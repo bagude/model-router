@@ -65,29 +65,48 @@ function readJsonlWithRotation(basePath) {
   return records;
 }
 
-function normalizeModelTier(record) {
-  const raw = String(
-    record.tier ??
-      record.selectedTier ??
-      record.selected_tier ??
-      record.modelUsed ??
-      record.modelRequested ??
-      record.model ??
-      record.selectedModel ??
-      ''
-  ).toLowerCase();
+// Maps a tier name or model id to a bar in the charts. A model that is not one of the
+// three routed tiers (for example a session whose base model is Fable) is 'other', not dropped.
+function modelFamily(value) {
+  const raw = String(value ?? '').toLowerCase().trim();
+  if (!raw) return null;
   if (raw.includes('haiku') || raw === 'mechanical') return 'haiku';
   if (raw.includes('opus') || raw === 'complex') return 'opus';
   if (raw.includes('sonnet') || raw === 'routine') return 'sonnet';
-  return null;
+  return 'other';
 }
+
+function normalizeModelTier(record) {
+  return modelFamily(
+    record.tier ??
+      record.selectedTier ??
+      record.selected_tier ??
+      record.candidateTier ??
+      record.modelUsed ??
+      record.modelRequested ??
+      record.candidateModel ??
+      record.model ??
+      record.selectedModel
+  );
+}
+
+const DECISION_EVENTS = new Set(['route_decision', 'shadow_decision', 'effort_decision', 'turn_routed', 'route']);
+const EFFORTS = new Set(['low', 'medium', 'high']);
+const eventTypeOf = (rec) => String(rec.eventType ?? rec.event ?? rec.type ?? rec.kind ?? '').toLowerCase();
+const effortOf = (rec) => rec.effort ?? rec.effortLevel ?? rec.effort_level;
+// The model a finished turn ran on. The actual model wins over the tier label: under the
+// balanced strategy the tier is null and the main thread keeps its base model.
+const turnModelOf = (rec) => rec.modelUsed ?? rec.model_used ?? rec.model ?? rec.selectedModel ?? rec.tier;
 
 function computeDashboardData(records) {
   const sessions = new Map();
   const events = [];
-  const tierCounts = { haiku: 0, sonnet: 0, opus: 0 };
+  const tierCounts = { haiku: 0, sonnet: 0, opus: 0, other: 0 };
+  const proposedTierCounts = { mechanical: 0, routine: 0, complex: 0 };
+  const otherModels = new Set();
   const effortCounts = { low: 0, medium: 0, high: 0 };
-  const subagentTierCounts = { haiku: 0, sonnet: 0, opus: 0 };
+  const subagentTierCounts = { haiku: 0, sonnet: 0, opus: 0, other: 0 };
+  let unpricedTurns = 0;
   
   let totalInputTokens = 0;
   let totalCacheReadTokens = 0;
@@ -113,10 +132,12 @@ function computeDashboardData(records) {
   let routedSpendUsd = 0;
   let baselineAllSonnetUsd = 0;
   
-  const hasExplicitRouteEvents = records.some((rec) => {
-    const ev = String(rec.eventType ?? rec.event ?? rec.type ?? rec.kind ?? '').toLowerCase();
-    return ev === 'route_decision' || ev === 'shadow_decision' || ev === 'turn_routed' || ev === 'route';
-  });
+  // "Which model ran" comes from turn_complete records when the log has them. Decision
+  // records are the fallback for logs that carry no finished turns.
+  const hasTurnRecords = records.some((rec) => eventTypeOf(rec) === 'turn_complete' && modelFamily(turnModelOf(rec)) !== null);
+  // A turn writes a decision record and a turn_complete record, and both carry the effort.
+  // Count it from the decision when the log has decisions, so a turn is counted once.
+  const hasDecisionEffort = records.some((rec) => DECISION_EVENTS.has(eventTypeOf(rec)) && EFFORTS.has(effortOf(rec)));
 
   for (const rec of records) {
     const sessionHash = rec.sessionHash ?? rec.session_hash ?? rec.sessionIdHash ?? rec.session_id_hash ?? 'unknown';
@@ -128,7 +149,7 @@ function computeDashboardData(records) {
       sessions.set(sessionHash, {
         hash: sessionHash,
         events: [],
-        tierCounts: { haiku: 0, sonnet: 0, opus: 0 },
+        tierCounts: { haiku: 0, sonnet: 0, opus: 0, other: 0 },
         startTime: timestamp,
         endTime: timestamp,
       });
@@ -186,15 +207,29 @@ function computeDashboardData(records) {
       subagentTierCounts[modelKey]++;
     }
     
-    const isRouteEvent = eventType === 'route_decision' || eventType === 'shadow_decision' || eventType === 'turn_routed' || eventType === 'route' || (!hasExplicitRouteEvents && (eventType === 'turn_complete' || (!eventType && modelKey !== null)));
-    
-    if (isRouteEvent && modelKey) {
-      tierCounts[modelKey]++;
-      session.tierCounts[modelKey]++;
+    const isDecision = DECISION_EVENTS.has(eventType);
+
+    // Main turns by the model that ran.
+    let ranOn = null;
+    if (eventType === 'turn_complete') {
+      ranOn = modelFamily(turnModelOf(rec));
+      if (ranOn === 'other') otherModels.add(String(turnModelOf(rec)));
+    } else if (!hasTurnRecords && !isSubagent && (isDecision || !eventType)) {
+      ranOn = modelKey;
     }
-    
-    const effort = rec.effort ?? rec.effortLevel ?? rec.effort_level;
-    if (effort && (effort === 'low' || effort === 'medium' || effort === 'high')) {
+    if (ranOn) {
+      tierCounts[ranOn]++;
+      session.tierCounts[ranOn]++;
+    }
+
+    // What the classifier proposed for the main thread, whether or not it was applied.
+    if (isDecision && !isSubagent) {
+      const proposed = rec.candidateTier ?? rec.candidate_tier ?? rec.tier;
+      if (Object.hasOwn(proposedTierCounts, proposed)) proposedTierCounts[proposed]++;
+    }
+
+    const effort = effortOf(rec);
+    if (EFFORTS.has(effort) && !isSubagent && (isDecision || !hasDecisionEffort)) {
       effortCounts[effort]++;
     }
     
@@ -221,10 +256,12 @@ function computeDashboardData(records) {
         promptTokens: ambiguousHaiku ? 100_000 : totalPrompt,
       };
       const cost = tokenCostUsd(model, tokens);
-      if (cost !== null) routedSpendUsd += cost;
-      
-      const sonnetCost = tokenCostUsd(ROUTE_MODELS.sonnet, tokens);
-      baselineAllSonnetUsd += sonnetCost;
+      if (cost === null) {
+        unpricedTurns++;
+      } else {
+        routedSpendUsd += cost;
+        baselineAllSonnetUsd += tokenCostUsd(ROUTE_MODELS.sonnet, tokens);
+      }
     }
     
     events.push({
@@ -253,6 +290,8 @@ function computeDashboardData(records) {
     sessions: Array.from(sessions.values()).sort((a, b) => a.startTime.localeCompare(b.startTime)),
     events,
     tierCounts,
+    proposedTierCounts,
+    otherModels: [...otherModels].sort(),
     effortCounts,
     subagentTierCounts,
     tokens: {
@@ -282,6 +321,7 @@ function computeDashboardData(records) {
     spend: {
       routed: routedSpendUsd,
       baselineSonnet: baselineAllSonnetUsd,
+      unpricedTurns,
       savingsPct: baselineAllSonnetUsd > 0 ? ((baselineAllSonnetUsd - routedSpendUsd) / baselineAllSonnetUsd) * 100 : 0,
     },
   };
@@ -310,7 +350,56 @@ function generateHtmlReport(data, metadata) {
   const f2 = (n) => n.toFixed(2);
   const f4 = (n) => n.toFixed(4);
   
-  const totalMainTurns = data.tierCounts.haiku + data.tierCounts.sonnet + data.tierCounts.opus;
+  const totalMainTurns = data.tierCounts.haiku + data.tierCounts.sonnet + data.tierCounts.opus + data.tierCounts.other;
+  const share = (n, total) => (total > 0 ? (n / total) * 100 : 0);
+  // One bar chart card. items: [{ label, count, cls }]. An empty chart shows 0%, never NaN.
+  const barCard = (title, totalLabel, items, note = '') => {
+    const total = items.reduce((sum, item) => sum + item.count, 0);
+    return `
+      <div class="card">
+        <div class="card-title">${esc(title)}</div>
+        <div class="stat">
+          <span class="stat-label">${esc(totalLabel)}</span>
+          <span class="stat-value">${total}</span>
+        </div>
+        <div class="bar-chart">${items.map((item) => `
+          <div class="bar-item">
+            <div class="bar-label">
+              <span>${esc(item.label)}</span>
+              <span>${item.count} (${f1(share(item.count, total))}%)</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill ${classToken(item.cls)}" style="width: ${share(item.count, total)}%"></div>
+            </div>
+          </div>`).join('')}
+        </div>${note ? `
+        <div class="card-note">${esc(note)}</div>` : ''}
+      </div>`;
+  };
+  const modelItems = [
+    { label: 'Haiku', count: data.tierCounts.haiku, cls: 'haiku' },
+    { label: 'Sonnet', count: data.tierCounts.sonnet, cls: 'sonnet' },
+    { label: 'Opus', count: data.tierCounts.opus, cls: 'opus' },
+  ];
+  if (data.tierCounts.other > 0) {
+    modelItems.push({ label: `Other (${data.otherModels.join(', ')})`, count: data.tierCounts.other, cls: 'other' });
+  }
+  const modelCard = barCard('Model Distribution', 'Main turns, by the model that ran', modelItems);
+  const proposedCard = barCard(
+    'Proposed Tier',
+    'Classifier decisions on the main thread',
+    [
+      { label: 'Mechanical', count: data.proposedTierCounts.mechanical, cls: 'haiku' },
+      { label: 'Routine', count: data.proposedTierCounts.routine, cls: 'sonnet' },
+      { label: 'Complex', count: data.proposedTierCounts.complex, cls: 'opus' },
+    ],
+    'What the classifier proposed. In shadow mode, and for the main thread under the balanced strategy, this is not the model that ran.'
+  );
+  const effortCard = barCard('Effort Distribution', 'Turns with an effort decision', [
+    { label: 'Low effort', count: data.effortCounts.low, cls: 'low' },
+    { label: 'Medium effort', count: data.effortCounts.medium, cls: 'medium' },
+    { label: 'High effort', count: data.effortCounts.high, cls: 'high' },
+  ]);
   const totalSubagents = data.subagentTierCounts.haiku + data.subagentTierCounts.sonnet + data.subagentTierCounts.opus;
   
   return `<!DOCTYPE html>
@@ -537,6 +626,16 @@ function generateHtmlReport(data, metadata) {
     
     .bar-fill.sonnet {
       background: linear-gradient(90deg, #9b59b6 0%, #8e44ad 100%);
+    }
+    
+    .bar-fill.other {
+      background: #8b949e;
+    }
+    
+    .card-note {
+      margin-top: 12px;
+      font-size: 12px;
+      opacity: 0.7;
     }
     
     .bar-fill.opus {
@@ -771,79 +870,9 @@ function generateHtmlReport(data, metadata) {
     </div>
     
     <div class="grid">
-      <div class="card">
-        <div class="card-title">Model Distribution</div>
-        <div class="stat">
-          <span class="stat-label">Total main turns</span>
-          <span class="stat-value">${totalMainTurns}</span>
-        </div>
-        <div class="bar-chart">
-          <div class="bar-item">
-            <div class="bar-label">
-              <span>Haiku (mechanical)</span>
-              <span>${data.tierCounts.haiku} (${f1((data.tierCounts.haiku / totalMainTurns) * 100)}%)</span>
-            </div>
-            <div class="bar-track">
-              <div class="bar-fill haiku" style="width: ${(data.tierCounts.haiku / totalMainTurns) * 100}%"></div>
-            </div>
-          </div>
-          <div class="bar-item">
-            <div class="bar-label">
-              <span>Sonnet (routine)</span>
-              <span>${data.tierCounts.sonnet} (${f1((data.tierCounts.sonnet / totalMainTurns) * 100)}%)</span>
-            </div>
-            <div class="bar-track">
-              <div class="bar-fill sonnet" style="width: ${(data.tierCounts.sonnet / totalMainTurns) * 100}%"></div>
-            </div>
-          </div>
-          <div class="bar-item">
-            <div class="bar-label">
-              <span>Opus (complex)</span>
-              <span>${data.tierCounts.opus} (${f1((data.tierCounts.opus / totalMainTurns) * 100)}%)</span>
-            </div>
-            <div class="bar-track">
-              <div class="bar-fill opus" style="width: ${(data.tierCounts.opus / totalMainTurns) * 100}%"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-      
-      <div class="card">
-        <div class="card-title">Effort Distribution</div>
-        <div class="stat">
-          <span class="stat-label">Total efforts recorded</span>
-          <span class="stat-value">${data.effortCounts.low + data.effortCounts.medium + data.effortCounts.high}</span>
-        </div>
-        <div class="bar-chart">
-          <div class="bar-item">
-            <div class="bar-label">
-              <span>Low effort</span>
-              <span>${data.effortCounts.low} (${f1((data.effortCounts.low / (data.effortCounts.low + data.effortCounts.medium + data.effortCounts.high)) * 100)}%)</span>
-            </div>
-            <div class="bar-track">
-              <div class="bar-fill low" style="width: ${(data.effortCounts.low / (data.effortCounts.low + data.effortCounts.medium + data.effortCounts.high)) * 100}%"></div>
-            </div>
-          </div>
-          <div class="bar-item">
-            <div class="bar-label">
-              <span>Medium effort</span>
-              <span>${data.effortCounts.medium} (${f1((data.effortCounts.medium / (data.effortCounts.low + data.effortCounts.medium + data.effortCounts.high)) * 100)}%)</span>
-            </div>
-            <div class="bar-track">
-              <div class="bar-fill medium" style="width: ${(data.effortCounts.medium / (data.effortCounts.low + data.effortCounts.medium + data.effortCounts.high)) * 100}%"></div>
-            </div>
-          </div>
-          <div class="bar-item">
-            <div class="bar-label">
-              <span>High effort</span>
-              <span>${data.effortCounts.high} (${f1((data.effortCounts.high / (data.effortCounts.low + data.effortCounts.medium + data.effortCounts.high)) * 100)}%)</span>
-            </div>
-            <div class="bar-track">
-              <div class="bar-fill high" style="width: ${(data.effortCounts.high / (data.effortCounts.low + data.effortCounts.medium + data.effortCounts.high)) * 100}%"></div>
-            </div>
-          </div>
-        </div>
-      </div>
+${modelCard}
+${proposedCard}
+${effortCard}
       
       <div class="card">
         <div class="card-title">Cost Analysis</div>
@@ -854,6 +883,10 @@ function generateHtmlReport(data, metadata) {
         <div class="stat">
           <span class="stat-label">All-Sonnet baseline</span>
           <span class="stat-value">$${f4(data.spend.baselineSonnet)}</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Turns left out (model has no price)</span>
+          <span class="stat-value">${data.spend.unpricedTurns}</span>
         </div>
         <div class="stat">
           <span class="stat-label">Net savings</span>
@@ -1119,7 +1152,7 @@ Options:
 
 Examples:
   node evals/dashboard.mjs --demo
-  node evals/dashboard.mjs --jsonl ~/.claude/model-router-metrics.jsonl
+  node evals/dashboard.mjs --jsonl ~/.claude/plugins/data/model-router-model-router/model-router-metrics.jsonl
   node evals/dashboard.mjs --jsonl logs/metrics.jsonl --output report.html --watch
 `);
     return;
@@ -1150,6 +1183,8 @@ Examples:
     generateDashboard(opts);
   }
 }
+
+export { computeDashboardData, generateHtmlReport };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   main().catch((err) => {
