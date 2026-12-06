@@ -440,15 +440,22 @@ describe("check-fleet.mjs", () => {
     assert.equal(isVersionAtLeast("2.1.323", CLAUDE_MIN_VERSION), false);
     assert.equal(isVersionAtLeast("2.1.324", CLAUDE_MIN_VERSION), true);
     assert.equal(isVersionAtLeast("2.1.333", CLAUDE_MIN_VERSION), true);
+  });
+
+  it("uses the same Node.js floor as package.json", () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "../../package.json"), "utf8"));
+    assert.equal(pkg.engines.node, `>=${NODE_MIN_VERSION}`);
     assert.equal(isVersionAtLeast("v21.7.3", NODE_MIN_VERSION), false);
-    assert.equal(isVersionAtLeast("v22.0.0", NODE_MIN_VERSION), true);
+    assert.equal(isVersionAtLeast("v22.17.1", NODE_MIN_VERSION), false);
+    assert.equal(isVersionAtLeast("v22.18.0", NODE_MIN_VERSION), true);
+    assert.equal(isVersionAtLeast("v26.0.0", NODE_MIN_VERSION), true);
   });
 
   it("evaluateFleet returns ready=true when all floors are met and ready=false otherwise", () => {
     const readyReport = evaluateFleet({
       execCommand: (cmd) => {
         if (cmd === "claude") return { ok: true, output: "2.1.324 (Claude Code)" };
-        if (cmd === "node") return { ok: true, output: "v22.14.0" };
+        if (cmd === "node") return { ok: true, output: "v22.18.0" };
         if (cmd === "git") return { ok: true, output: "git version 2.47.1" };
         return { ok: false, output: "", error: "unknown" };
       },
@@ -461,7 +468,7 @@ describe("check-fleet.mjs", () => {
     const oldClaude = evaluateFleet({
       execCommand: (cmd) => {
         if (cmd === "claude") return { ok: true, output: "2.1.323 (Claude Code)" };
-        if (cmd === "node") return { ok: true, output: "v22.14.0" };
+        if (cmd === "node") return { ok: true, output: "v22.18.0" };
         if (cmd === "git") return { ok: true, output: "git version 2.47.1" };
         return { ok: false, output: "", error: "unknown" };
       },
@@ -473,7 +480,7 @@ describe("check-fleet.mjs", () => {
     const oldNode = evaluateFleet({
       execCommand: (cmd) => {
         if (cmd === "claude") return { ok: true, output: "2.1.333 (Claude Code)" };
-        if (cmd === "node") return { ok: true, output: "v20.18.0" };
+        if (cmd === "node") return { ok: true, output: "v22.17.1" };
         if (cmd === "git") return { ok: true, output: "git version 2.47.1" };
         return { ok: false, output: "", error: "unknown" };
       },
@@ -484,7 +491,7 @@ describe("check-fleet.mjs", () => {
     const missingGit = evaluateFleet({
       execCommand: (cmd) => {
         if (cmd === "claude") return { ok: true, output: "2.1.333 (Claude Code)" };
-        if (cmd === "node") return { ok: true, output: "v22.14.0" };
+        if (cmd === "node") return { ok: true, output: "v22.18.0" };
         return { ok: false, output: "", error: "git not found" };
       },
     });

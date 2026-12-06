@@ -18,7 +18,7 @@ import {
   sameConfigDir,
   sanitizeTag,
   scanPromptForSecrets,
-  // @ts-expect-error Node 26 native TypeScript requires explicit .ts extensions
+  // @ts-expect-error Node native TypeScript requires explicit .ts extensions
 } from './guard.ts';
 import type { GuardBundle, GuardMode, GuardViolation } from './guard.ts';
 

@@ -4,7 +4,7 @@ Contributions are welcome—especially classifier rubric improvements, scrubbed 
 
 ## Prerequisites
 
-- **Node.js `>= 26.0.0`** (zero external npm dependencies; native TypeScript type-stripping and `node:test`)
+- **Node.js `>= 22.18.0`** (zero external npm dependencies; native TypeScript type-stripping and `node:test`)
 - **Claude Code `>= 2.1.324`** (tested on `2.1.333`) for `claude plugin validate --strict` and `claude plugin test`
 
 ## Claude Code Mod Constraints (Important!)
@@ -14,7 +14,7 @@ The Claude Code `2.1.333+` mod compiler enforces three strict rules inside `plug
 1. **Pass `$` only to top-level functions:** `$` may be passed as an argument only to a function declared at the top level of the same file (a function declaration, or a `const` bound to one) or imported from one of the module's own files. It cannot be bound to a variable, captured in a closure, spread, or returned. Engine calls are spelled `$.noun.event(...)` (`$.model.complete(...)`, `$.ui.log(...)`, `$.telemetry.log(...)`). `register.ts` routes every metric through the top-level `emit($, sinks, metric)`.
 2. **Zero `node:*` built-in imports in hooks modules:** Files imported by `hooks/register.ts` may only import relative files and `"claude-code"`. Keep hashing (`state.ts`) and telemetry sanitization (`telemetry.ts`) 100% pure JS/TS.
 3. **Declare all `pluginConfigs` keys in `plugin.json` under `userConfig`:** Undeclared options are silently stripped by Claude Code at runtime, and unset string options arrive as `""` rather than `undefined`—always normalize option strings with fallback resolvers.
-4. **Keep `hooks/*.ts` Node 26 type-stripping compatible:** Use `import type`, `const` objects + union types (no TS `enum` or constructor parameter properties), and explicit `.ts` relative extensions so both `claude plugin test` and `node --test` execute without a bundler.
+4. **Keep `hooks/*.ts` compatible with Node.js native type stripping:** Use `import type`, `const` objects + union types (no TS `enum` or constructor parameter properties), and explicit `.ts` relative extensions so both `claude plugin test` and `node --test` execute without a bundler.
 
 ## Verification Checklist Before Opening a PR
 
