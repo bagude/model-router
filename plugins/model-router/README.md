@@ -36,7 +36,7 @@ claude --plugin-dir ./plugins/model-router
 | `strategy` | `string` | `"subagents-only"` \| `"balanced"` \| `"aggressive"` *(default: `"balanced"`)* | `"balanced"` holds main-thread model (zero cache rebuilds), modulates `effort` (`low`/`medium`/`high`), escalates Turn-1 mutating `risk_action` to `Opus`, and routes subagents; `"subagents-only"` routes subagents only (`0` main classifier calls); `"aggressive"` enables Turn-1/post-`/clear` main-thread `Haiku`/`Sonnet`/`Opus` switching |
 | `allowCrossModelThinkingSwitch` | `boolean` | `false` *(default)* \| `true` | Permits mid-session upward model switching after thinking blocks appear in history (`aggressive` strategy) |
 | `telemetry` | `string` | `"otel"` *(default)* \| `"jsonl"` \| `"both"` \| `"none"` | `otel` sends metadata-only `model_router_*` records to the operator's telemetry collector via `$.telemetry.log({ to: "collector", event, attributes })`; `jsonl` appends them to a local file; never logs prompt text |
-| `jsonlPath` | `string` | absolute path *(default: `model-router-metrics.jsonl` in the plugin's data folder)* | Where `jsonl` / `both` write. Rotated to `<path>.1` at about 3.5 MB. Read it with `npm run telemetry:report -- --input <path>` |
+| `jsonlPath` | `string` | absolute path *(default: `model-router-metrics.jsonl` in the plugin's data folder)* | Where `jsonl` / `both` write. Rotated to `<path>.<ISO-timestamp>` at about 3.5 MB. Read it with `npm run telemetry:report -- --input <path>` |
 
 Options are read only from `userConfig` / `pluginConfigs`. A mod runs with no Node `process`, so environment variables cannot set them. To try a mode with `--plugin-dir`, pass it in settings:
 

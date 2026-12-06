@@ -34,7 +34,7 @@ export interface RegisterOptions {
 }
 
 // `$.fs.read` answers at most 4 MiB, and an append is a read plus a whole-file
-// write, so the JSONL file is rotated to `<path>.1` before it reaches that.
+// write, so the JSONL file is rotated to `<path>.<ISO-timestamp>` before it reaches that.
 const JSONL_ROTATE_CHARS = 3_500_000;
 const JSONL_DEFAULT_FILE = 'model-router-metrics.jsonl';
 const JSONL_WRITE_ATTEMPTS = 3;
@@ -128,7 +128,8 @@ async function appendToFile($: any, path: string, text: string): Promise<void> {
     const existing = size > 0 ? String(await $.fs.read(path)) : '';
     let content: string;
     if (existing.length > 0 && existing.length + text.length > JSONL_ROTATE_CHARS) {
-      await $.fs.write(`${path}.1`, existing);
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+      await $.fs.write(`${path}.${timestamp}`, existing);
       content = text;
     } else {
       content =
