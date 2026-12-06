@@ -1,0 +1,6 @@
+{"role":"user","content":"Fix the typo in README.md line 42: 'recieve' should be 'receive'","timestamp":"2026-12-01T10:00:00Z","turnOrigin":"human","uuid":"turn-001"}
+{"role":"assistant","content":"I'll fix that typo for you.","model":"claude-sonnet-5-5","usage":{"input_tokens":1234,"output_tokens":156,"cache_read_input_tokens":8500,"cache_creation_input_tokens":1234},"id":"msg-001","timestamp":"2026-12-01T10:00:05Z"}
+{"role":"user","content":"thanks, also update the CHANGELOG.md to note this fix","timestamp":"2026-12-01T10:01:00Z","turnOrigin":"human","uuid":"turn-002"}
+{"role":"assistant","content":"I'll add an entry to the CHANGELOG.","model":"claude-sonnet-5-5","usage":{"input_tokens":156,"output_tokens":128,"cache_read_input_tokens":9800,"cache_creation_input_tokens":0},"id":"msg-002","timestamp":"2026-12-01T10:01:03Z"}
+{"role":"user","content":"perfect!","timestamp":"2026-12-01T10:01:30Z","turnOrigin":"human","uuid":"turn-003"}
+{"role":"assistant","content":"Glad I could help!","model":"claude-sonnet-5-5","usage":{"input_tokens":45,"output_tokens":67,"cache_read_input_tokens":9900,"cache_creation_input_tokens":0},"id":"msg-003","timestamp":"2026-12-01T10:01:32Z"}
