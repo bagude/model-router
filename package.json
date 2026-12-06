@@ -8,7 +8,7 @@
     "node": ">=22.18.0"
   },
   "scripts": {
-    "test:unit": "node --test plugins/model-router/tests/policy.unit.mjs plugins/model-router/tests/session-start.unit.mjs plugins/mcp-hub/tests/mcp-hub.test.mjs plugins/golden-path/tests/packs.unit.mjs plugins/app-builder-guard/tests/guard.unit.mjs infra/managed-settings/managed-settings.test.mjs",
+    "test:unit": "node --test plugins/model-router/tests/policy.unit.mjs plugins/model-router/tests/session-start.unit.mjs plugins/mcp-hub/tests/mcp-hub.test.mjs plugins/golden-path/tests/packs.unit.mjs plugins/app-builder-guard/tests/guard.unit.mjs infra/managed-settings/managed-settings.test.mjs evals/classifier-accuracy-eval.test.mjs",
     "test:mod": "claude plugin test plugins/model-router && claude plugin test plugins/golden-path && claude plugin test plugins/app-builder-guard",
     "validate": "claude plugin validate --strict . && claude plugin validate --strict plugins/model-router && claude plugin validate --strict plugins/mcp-hub && claude plugin validate --strict plugins/golden-path && claude plugin validate --strict plugins/app-builder-guard",
     "config:build": "node infra/managed-settings/render.mjs",

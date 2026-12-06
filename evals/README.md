@@ -1,3 +1,35 @@
+# Model Router Evaluations
+
+This directory contains evaluation suites for the model-router plugin.
+
+## Evaluations
+
+### 1. Routing Policy Evaluation (`run-eval.mjs`)
+
+The main routing evaluation that runs in CI. Tests routing decisions and enforces safety gates.
+
+**Run**: `npm run eval`
+
+### 2. Classifier Accuracy Evaluation (`classifier-accuracy-eval.mjs`)
+
+Measures raw classifier accuracy on individual fields (tier, certainty, scope, risk_action) with detailed metrics including cost-weighted errors and certainty calibration.
+
+**Documentation**: See [CLASSIFIER_ACCURACY.md](./CLASSIFIER_ACCURACY.md)
+
+**Run offline** (using cached results):
+```bash
+node evals/classifier-accuracy-eval.mjs --cache evals/classifier-accuracy-cache.jsonl
+```
+
+**Run live** (requires API key):
+```bash
+ANTHROPIC_API_KEY=... node evals/classifier-accuracy-eval.mjs --live --cache evals/classifier-accuracy-cache.jsonl
+```
+
+**Dataset**: `classifier-accuracy-dataset.jsonl` (200+ labeled prompts)
+
+---
+
 # Pricing in evaluation reports
 
 The offline policy eval and telemetry report share a versioned snapshot of
