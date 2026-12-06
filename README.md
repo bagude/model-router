@@ -132,7 +132,7 @@ Claude Enterprise server-managed group configs **do not merge** at runtime. `inf
 - `cc-plugin-sec-default@builtin` enforced at `prependPlugins[0]` with `allowManagedModsOnly: true`
 - `env.ENABLE_TOOL_SEARCH: "auto:5"` enabled org-wide (linter blocks disabling deferred MCP loading)
 - `mode` (`off | shadow | live`) and `strategy` (`subagents-only | balanced | aggressive`) validated
-- Immutable semver tag pinning (`v0.2.2`) and `autoUpdate: false` enforced on `prod-*` configs
+- Immutable semver tag pinning (`v0.3.0`) and `autoUpdate: false` enforced on `prod-*` configs
 - Zero Fable auto-routing
 
 The three active rollout overlays are **templates, not ready-to-upload settings**. Replace the
