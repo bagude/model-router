@@ -75,15 +75,11 @@ export function decideCostAwareTier(input: CostAwareInput): CostAwareDecision {
     return { tier: previous, reason: 'hold_pricing_unavailable' };
   }
 
+  // Reasons are fixed codes: the telemetry collector redacts any string longer than
+  // 36 characters, and a dollar figure in the code would make every value unique.
   const savings = (stayTurn - switchTurn) * remainingTurns - rebuild;
   if (savings > SAVINGS_THRESHOLD_USD) {
-    return {
-      tier: candidate,
-      reason: `expected_savings_${(savings * 1_000_000).toFixed(0)}u_over_${remainingTurns}t`,
-    };
+    return { tier: candidate, reason: 'downgrade_saves_cost' };
   }
-  return {
-    tier: previous,
-    reason: `switch_too_expensive_deficit_${(Math.abs(savings) * 1_000_000).toFixed(0)}u`,
-  };
+  return { tier: previous, reason: 'hold_switch_too_costly' };
 }
