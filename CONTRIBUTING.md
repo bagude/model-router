@@ -9,7 +9,7 @@ Contributions are welcome—especially classifier rubric improvements, scrubbed 
 
 ## Claude Code Mod Constraints (Important!)
 
-The Claude Code `2.1.333+` mod compiler enforces three strict rules inside `plugins/model-router/hooks/*.ts`:
+The Claude Code `2.1.333+` mod compiler enforces three strict rules inside `plugins/*/hooks/*.ts` (such as `plugins/router/hooks/*.ts`):
 
 1. **Pass `$` only to top-level functions:** `$` may be passed as an argument only to a function declared at the top level of the same file (a function declaration, or a `const` bound to one) or imported from one of the module's own files. It cannot be bound to a variable, captured in a closure, spread, or returned. Engine calls are spelled `$.noun.event(...)` (`$.model.complete(...)`, `$.ui.log(...)`, `$.telemetry.log(...)`). `register.ts` routes every metric through the top-level `emit($, sinks, metric)`.
 2. **Zero `node:*` built-in imports in hooks modules:** Files imported by `hooks/register.ts` may only import relative files and `"claude-code"`. Keep hashing (`state.ts`) and telemetry sanitization (`telemetry.ts`) 100% pure JS/TS.

@@ -3,7 +3,7 @@
  * Phase 0 Live Headless Claude Code Spike Runner
  *
  * Executes real headless `claude -p` sessions against Anthropic's live API with
- * `--plugin-dir plugins/model-router` to empirically verify:
+ * `--plugin-dir plugins/router` to empirically verify:
  *   A. Mechanical prompt -> Haiku (thinking disabled)
  *   B. Routine prompt -> Sonnet
  *   C. High-blast-radius IAM prod mutation -> Opus
@@ -23,10 +23,10 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..');
-const PLUGIN_DIR = path.join(REPO_ROOT, 'plugins', 'model-router');
+const PLUGIN_DIR = path.join(REPO_ROOT, 'plugins', 'router');
 // Router options reach a --plugin-dir plugin only through settings (pluginConfigs):
 // a mod has no Node `process`, so it cannot read environment variables.
-const ROUTER_SETTINGS = JSON.stringify({ pluginConfigs: { 'model-router': { options: { mode: 'live' } } } });
+const ROUTER_SETTINGS = JSON.stringify({ pluginConfigs: { router: { options: { mode: 'live' } } } });
 const OUT_JSON = path.join(__dirname, 'phase0-live-results.json');
 const OUT_MD = path.join(__dirname, 'phase0-live-results.md');
 
@@ -56,8 +56,8 @@ function summarizeEvents(events) {
     if (ev.type === 'system' && ev.subtype === 'init') {
       initModel = ev.model ?? initModel;
       const plugins = Array.isArray(ev.plugins) ? ev.plugins : [];
-      pluginLoaded = plugins.some((p) => p?.name === 'model-router');
-    } else if (ev.type === 'system' && ev.subtype === 'ui_log' && ev.plugin === 'model-router') {
+      pluginLoaded = plugins.some((p) => p?.name === 'router');
+    } else if (ev.type === 'system' && ev.subtype === 'ui_log' && ev.plugin === 'router') {
       uiLogs.push(ev.text);
     } else if (ev.type === 'assistant' && ev.message) {
       const msg = ev.message;
@@ -352,7 +352,7 @@ async function main() {
   const lines = [
     '# Phase 0 Live Headless Claude Code Spike — Empirical Results',
     '',
-    `Generated: ${new Date().toISOString()} · Local Claude Code CLI · Plugin: \`model-router@inline\``,
+    `Generated: ${new Date().toISOString()} · Local Claude Code CLI · Plugin: \`router@inline\``,
     '',
     '| Scenario | Init Model | Routed Turn Models | UI Router Logs | Thinking Seen | Cache Read Tok | API Errors | Wall ms | Cost (USD) |',
     '| :--- | :--- | :--- | :--- | :---: | ---: | :---: | ---: | ---: |',

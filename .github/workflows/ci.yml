@@ -29,12 +29,12 @@ jobs:
 
       - name: Verify SessionStart and PreCompact hooks
         run: |
-          echo '{"cwd":"."}' | node plugins/model-router/hooks/scripts/session-start.mjs
-          node plugins/model-router/hooks/scripts/pre-compact.mjs > /dev/null
-          echo '{"cwd":"."}' | node plugins/golden-path/hooks/scripts/session-start.mjs
-          node plugins/golden-path/hooks/scripts/pre-compact.mjs > /dev/null
-          echo '{"cwd":"."}' | node plugins/app-builder-guard/hooks/scripts/session-start.mjs
-          node plugins/app-builder-guard/hooks/scripts/pre-compact.mjs > /dev/null
+          echo '{"cwd":"."}' | node plugins/router/hooks/scripts/session-start.mjs
+          node plugins/router/hooks/scripts/pre-compact.mjs > /dev/null
+          echo '{"cwd":"."}' | node plugins/standards/hooks/scripts/session-start.mjs
+          node plugins/standards/hooks/scripts/pre-compact.mjs > /dev/null
+          echo '{"cwd":"."}' | node plugins/guardrails/hooks/scripts/session-start.mjs
+          node plugins/guardrails/hooks/scripts/pre-compact.mjs > /dev/null
 
       - name: Run offline benchmark & CI safety gates
         run: npm run eval

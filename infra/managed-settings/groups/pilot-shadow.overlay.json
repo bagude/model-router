@@ -2,7 +2,7 @@
   "managedSettingsPolicy": {
     "group": "pilot-shadow",
     "rolloutPhase": "phase-3-pilot-shadow",
-    "description": "Phase 3 Pilot Shadow Mode: model-router evaluates routing decisions and emits OTEL telemetry without altering active model selection."
+    "description": "Phase 3 Pilot Shadow Mode: router evaluates routing decisions and emits OTEL telemetry without altering active model selection."
   },
   "extraKnownMarketplaces": {
     "model-router-pilot": {
@@ -15,14 +15,14 @@
     }
   },
   "enabledPlugins": {
-    "model-router@model-router-pilot": true
+    "router@model-router-pilot": true
   },
   "prependPlugins": [
     "cc-plugin-sec-default@builtin",
-    "model-router@model-router-pilot"
+    "router@model-router-pilot"
   ],
   "pluginConfigs": {
-    "model-router@model-router-pilot": {
+    "router@model-router-pilot": {
       "options": {
         "mode": "shadow",
         "strategy": "balanced",

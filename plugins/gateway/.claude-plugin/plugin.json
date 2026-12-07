@@ -1,0 +1,25 @@
+{
+  "name": "gateway",
+  "version": "0.2.0",
+  "description": "Progressive-disclosure MCP gateway: collapses downstream MCP tool schemas into 4 lean discovery and split read/write endpoints (~650 tokens constant).",
+  "author": {
+    "name": "bagude",
+    "email": "bagude@users.noreply.github.com"
+  },
+  "license": "MIT",
+  "keywords": [
+    "mcp",
+    "gateway",
+    "progressive-disclosure",
+    "context-hygiene",
+    "cost-governance"
+  ],
+  "userConfig": {
+    "configPath": {
+      "type": "string",
+      "title": "Gateway Config Path",
+      "description": "Optional absolute path to gateway.config.json defining downstream stdio MCP servers. Defaults to ./gateway.config.json or ${CLAUDE_PLUGIN_DATA}/gateway.config.json.",
+      "sensitive": false
+    }
+  }
+}

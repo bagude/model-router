@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "gateway": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/src/server.mjs"
+      ],
+      "env": {
+        "GATEWAY_CONFIG": "${user_config.configPath}"
+      }
+    }
+  }
+}

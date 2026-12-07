@@ -5,21 +5,22 @@
     "email": "bagude@users.noreply.github.com"
   },
   "metadata": {
-    "description": "Open-source Claude Code plugins for cache-safe effort modulation, subagent model routing, MCP context hygiene, company golden-path scaffolding & guardrails, and cost governance.",
-    "version": "0.3.0"
+    "description": "Open-source Claude Code plugins for model and effort routing, progressive-disclosure MCP access, company technology standards, and application safety guardrails.",
+    "version": "0.3.1"
   },
   "plugins": [
     {
-      "name": "model-router",
-      "source": "./plugins/model-router",
+      "name": "router",
+      "source": "./plugins/router",
       "description": "Cache-safe Claude Code effort modulation (low/medium/high), subagent model routing, MCP deferred-discovery & /context-audit hygiene, zero-prompt telemetry, and /handoff skill.",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "author": {
         "name": "bagude",
         "email": "bagude@users.noreply.github.com"
       },
       "license": "MIT",
       "keywords": [
+        "router",
         "model-router",
         "routing",
         "cost-governance",
@@ -29,10 +30,10 @@
       ]
     },
     {
-      "name": "mcp-hub",
-      "source": "./plugins/mcp-hub",
-      "description": "Progressive-disclosure Meta-MCP gateway ('One MCP to Rule Them All'): collapses hundreds of downstream MCP tool schemas into 4 lean discovery and split read/write endpoints (~650 tokens constant).",
-      "version": "0.1.1",
+      "name": "gateway",
+      "source": "./plugins/gateway",
+      "description": "Progressive-disclosure MCP gateway: collapses downstream MCP tool schemas into 4 lean discovery and split read/write endpoints (~650 tokens constant).",
+      "version": "0.2.0",
       "author": {
         "name": "bagude",
         "email": "bagude@users.noreply.github.com"
@@ -40,25 +41,24 @@
       "license": "MIT",
       "keywords": [
         "mcp",
-        "mcp-hub",
-        "meta-mcp",
+        "gateway",
         "progressive-disclosure",
         "context-hygiene",
         "cost-governance"
       ]
     },
     {
-      "name": "golden-path",
-      "source": "./plugins/golden-path",
-      "description": "Plug-and-play company golden-path enforcer & auto-scaffolder: drop pack.json + guidelines.md folders to auto-detect repo stacks, route Turn-1 intent to approved deployment frameworks, block unapproved scaffolds, and maintain persistent .claude/brief.md memory.",
-      "version": "0.1.0",
+      "name": "standards",
+      "source": "./plugins/standards",
+      "description": "Plug-and-play company technology standards enforcer and scaffolding guide: drop pack.json + guidelines.md folders to detect repository stacks, guide new projects to approved frameworks, block unapproved scaffolds, and maintain persistent .claude/brief.md memory.",
+      "version": "0.2.0",
       "author": {
         "name": "bagude",
         "email": "bagude@users.noreply.github.com"
       },
       "license": "MIT",
       "keywords": [
-        "golden-path",
+        "standards",
         "scaffolding",
         "guardrails",
         "governance",
@@ -67,18 +67,18 @@
       ]
     },
     {
-      "name": "app-builder-guard",
-      "source": "./plugins/app-builder-guard",
-      "description": "End-to-end non-dev App Builder Guardrail Suite: Phase 1 plain-English spec-first plan gate, Phase 2 real-time secret/PII/fake-auth shield + automatic silent undo checkpoints (/undo), and Phase 3 live build/health verification & IT handoff (/ship).",
-      "version": "0.1.0",
+      "name": "guardrails",
+      "source": "./plugins/guardrails",
+      "description": "End-to-end application safety and delivery guardrails: Phase 1 plain-English spec-first plan gate, Phase 2 real-time secret/PII/auth protection with automatic undo checkpoints (/undo), and Phase 3 live build/health verification and IT handoff (/ship).",
+      "version": "0.2.0",
       "author": {
         "name": "bagude",
         "email": "bagude@users.noreply.github.com"
       },
       "license": "MIT",
       "keywords": [
-        "app-builder",
         "guardrails",
+        "app-builder",
         "spec-first",
         "secret-shield",
         "checkpoints",

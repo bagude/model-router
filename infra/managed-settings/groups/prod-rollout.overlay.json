@@ -2,27 +2,27 @@
   "managedSettingsPolicy": {
     "group": "prod-rollout",
     "rolloutPhase": "phase-5-prod-rollout",
-    "description": "Phase 5 Production Rollout: model-router pinned to immutable semver tag v0.3.0 with autoUpdate disabled, deferred MCP tool search enabled, and balanced live effort/subagent routing enabled."
+    "description": "Phase 5 Production Rollout: router pinned to immutable semver tag v0.3.1 with autoUpdate disabled, deferred MCP tool search enabled, and balanced live effort/subagent routing enabled."
   },
   "extraKnownMarketplaces": {
     "model-router-prod": {
       "source": {
         "source": "github",
         "repo": "org/model-router",
-        "ref": "v0.3.0"
+        "ref": "v0.3.1"
       },
       "autoUpdate": false
     }
   },
   "enabledPlugins": {
-    "model-router@model-router-prod": true
+    "router@model-router-prod": true
   },
   "prependPlugins": [
     "cc-plugin-sec-default@builtin",
-    "model-router@model-router-prod"
+    "router@model-router-prod"
   ],
   "pluginConfigs": {
-    "model-router@model-router-prod": {
+    "router@model-router-prod": {
       "options": {
         "mode": "live",
         "strategy": "balanced",

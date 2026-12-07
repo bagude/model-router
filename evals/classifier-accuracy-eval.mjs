@@ -9,8 +9,8 @@ import {
   buildClassifierPayload,
   evaluateJudgment,
   parseClassifierJson,
-} from '../plugins/model-router/hooks/policy.ts';
-import { RUBRIC_PROMPT } from '../plugins/model-router/hooks/rubric.ts';
+} from '../plugins/router/hooks/policy.ts';
+import { RUBRIC_PROMPT } from '../plugins/router/hooks/rubric.ts';
 
 const TIERS = ['mechanical', 'routine', 'complex'];
 const CERTAINTIES = ['high', 'medium', 'low'];

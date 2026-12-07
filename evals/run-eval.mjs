@@ -7,9 +7,9 @@ import {
   buildClassifierPayload,
   evaluateJudgment,
   parseClassifierJson,
-} from '../plugins/model-router/hooks/policy.ts';
+} from '../plugins/router/hooks/policy.ts';
 import { DEFAULT_CLASSIFIER_MODEL, PRICE_SNAPSHOT, ROUTE_MODELS, tokenCostUsd } from './pricing.mjs';
-import { MODEL_BY_TIER, RUBRIC_PROMPT } from '../plugins/model-router/hooks/rubric.ts';
+import { MODEL_BY_TIER, RUBRIC_PROMPT } from '../plugins/router/hooks/rubric.ts';
 
 const TIERS = ['mechanical', 'routine', 'complex'];
 

@@ -1,0 +1,51 @@
+{
+  "name": "router",
+  "version": "0.3.1",
+  "description": "Cache-safe Claude Code model & effort router: guarded subagent routing, per-step effort modulation, deferred MCP discovery & /context-audit hygiene, compaction guardrails, and /handoff skill.",
+  "author": {
+    "name": "bagude",
+    "email": "bagude@users.noreply.github.com"
+  },
+  "license": "MIT",
+  "keywords": [
+    "router",
+    "model-router",
+    "routing",
+    "cost-governance",
+    "context-hygiene",
+    "handoff",
+    "hooks"
+  ],
+  "userConfig": {
+    "mode": {
+      "type": "string",
+      "title": "Router Mode",
+      "description": "Runtime operating mode: off (kill switch), shadow (classify and log only), or live (route requests).",
+      "sensitive": false
+    },
+    "strategy": {
+      "type": "string",
+      "title": "Routing Strategy",
+      "description": "Routing preset: balanced (default: cache-safe main-thread effort routing + risk Opus + subagents + context nudges), subagents-only (zero main-thread overhead), or aggressive (adds Turn-1/post-clear Haiku main-thread routing under 100k context).",
+      "sensitive": false
+    },
+    "allowCrossModelThinkingSwitch": {
+      "type": "boolean",
+      "title": "Allow Cross-Model Thinking Switch",
+      "description": "Whether mid-session upward model escalation is permitted after thinking blocks have appeared in conversation history.",
+      "sensitive": false
+    },
+    "telemetry": {
+      "type": "string",
+      "title": "Telemetry Mode",
+      "description": "Metadata-only telemetry sink: otel, jsonl, both, or none. Never emits prompt text.",
+      "sensitive": false
+    },
+    "jsonlPath": {
+      "type": "string",
+      "title": "JSONL Metrics Path",
+      "description": "Absolute path of the JSONL metrics file when telemetry is jsonl or both. Empty: router-metrics.jsonl in the plugin's data folder.",
+      "sensitive": false
+    }
+  }
+}
