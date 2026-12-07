@@ -38,7 +38,7 @@ const HAIKU_STRUGGLE_STEP_THRESHOLD = 6;
 async function loadForbiddenKeys() {
   const merged = new Set(BASE_FORBIDDEN_KEYS.map((k) => k.toLowerCase()));
   try {
-    const telemetryUrl = new URL('../plugins/model-router/hooks/telemetry.ts', import.meta.url);
+    const telemetryUrl = new URL('../plugins/router/hooks/telemetry.ts', import.meta.url);
     const mod = await import(telemetryUrl.href);
     if (mod.FORBIDDEN_TELEMETRY_KEYS) {
       for (const k of mod.FORBIDDEN_TELEMETRY_KEYS) {
@@ -198,7 +198,11 @@ export function computeTelemetrySummary(records) {
       blockedThinkingEscalations++;
     }
 
-    if (eventType === 'subagent_shadow_decision' || eventType === 'model_router_subagent_shadow_decision') {
+    if (
+      eventType === 'subagent_shadow_decision' ||
+      eventType === 'router_subagent_shadow_decision' ||
+      eventType === 'model_router_subagent_shadow_decision'
+    ) {
       shadowWorkerDecisions++;
       const candidate = normalizeModelTier({ model: rec.candidateModel ?? rec.candidate_model });
       if (candidate) shadowWorkerCandidates[candidate]++;
@@ -584,7 +588,7 @@ async function main() {
   const forbiddenSet = await loadForbiddenKeys();
   const defaultPath =
     process.env.ORG_ROUTER_TELEMETRY_PATH ||
-    path.join(os.homedir(), '.claude', 'model-router-metrics.jsonl');
+    path.join(os.homedir(), '.claude', 'router-metrics.jsonl');
 
   let records;
   let sourceLabel;

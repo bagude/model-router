@@ -224,6 +224,16 @@
       background: linear-gradient(90deg, #9b59b6 0%, #8e44ad 100%);
     }
     
+    .bar-fill.other {
+      background: #8b949e;
+    }
+    
+    .card-note {
+      margin-top: 12px;
+      font-size: 12px;
+      opacity: 0.7;
+    }
+    
     .bar-fill.opus {
       background: linear-gradient(90deg, #e74c3c 0%, #c0392b 100%);
     }
@@ -427,7 +437,7 @@
         </div>
         <div class="meta-item">
           <span class="meta-label">Generated:</span>
-          <span class="meta-value">2026-12-06T18:08:37.151Z</span>
+          <span class="meta-value">2026-12-07T16:10:44.577Z</span>
         </div>
         <div class="meta-item">
           <span class="meta-label">Pricing:</span>
@@ -456,16 +466,17 @@
     </div>
     
     <div class="grid">
+
       <div class="card">
         <div class="card-title">Model Distribution</div>
         <div class="stat">
-          <span class="stat-label">Total main turns</span>
+          <span class="stat-label">Main turns, by the model that ran</span>
           <span class="stat-value">50</span>
         </div>
         <div class="bar-chart">
           <div class="bar-item">
             <div class="bar-label">
-              <span>Haiku (mechanical)</span>
+              <span>Haiku</span>
               <span>20 (40.0%)</span>
             </div>
             <div class="bar-track">
@@ -474,7 +485,7 @@
           </div>
           <div class="bar-item">
             <div class="bar-label">
-              <span>Sonnet (routine)</span>
+              <span>Sonnet</span>
               <span>22 (44.0%)</span>
             </div>
             <div class="bar-track">
@@ -483,7 +494,7 @@
           </div>
           <div class="bar-item">
             <div class="bar-label">
-              <span>Opus (complex)</span>
+              <span>Opus</span>
               <span>8 (16.0%)</span>
             </div>
             <div class="bar-track">
@@ -492,39 +503,77 @@
           </div>
         </div>
       </div>
-      
+
+      <div class="card">
+        <div class="card-title">Proposed Tier</div>
+        <div class="stat">
+          <span class="stat-label">Classifier decisions on the main thread</span>
+          <span class="stat-value">0</span>
+        </div>
+        <div class="bar-chart">
+          <div class="bar-item">
+            <div class="bar-label">
+              <span>Mechanical</span>
+              <span>0 (0.0%)</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill haiku" style="width: 0%"></div>
+            </div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-label">
+              <span>Routine</span>
+              <span>0 (0.0%)</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill sonnet" style="width: 0%"></div>
+            </div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-label">
+              <span>Complex</span>
+              <span>0 (0.0%)</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill opus" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+        <div class="card-note">What the classifier proposed. In shadow mode, and for the main thread under the balanced strategy, this is not the model that ran.</div>
+      </div>
+
       <div class="card">
         <div class="card-title">Effort Distribution</div>
         <div class="stat">
-          <span class="stat-label">Total efforts recorded</span>
+          <span class="stat-label">Turns with an effort decision</span>
           <span class="stat-value">0</span>
         </div>
         <div class="bar-chart">
           <div class="bar-item">
             <div class="bar-label">
               <span>Low effort</span>
-              <span>0 (NaN%)</span>
+              <span>0 (0.0%)</span>
             </div>
             <div class="bar-track">
-              <div class="bar-fill low" style="width: NaN%"></div>
+              <div class="bar-fill low" style="width: 0%"></div>
             </div>
           </div>
           <div class="bar-item">
             <div class="bar-label">
               <span>Medium effort</span>
-              <span>0 (NaN%)</span>
+              <span>0 (0.0%)</span>
             </div>
             <div class="bar-track">
-              <div class="bar-fill medium" style="width: NaN%"></div>
+              <div class="bar-fill medium" style="width: 0%"></div>
             </div>
           </div>
           <div class="bar-item">
             <div class="bar-label">
               <span>High effort</span>
-              <span>0 (NaN%)</span>
+              <span>0 (0.0%)</span>
             </div>
             <div class="bar-track">
-              <div class="bar-fill high" style="width: NaN%"></div>
+              <div class="bar-fill high" style="width: 0%"></div>
             </div>
           </div>
         </div>
@@ -539,6 +588,10 @@
         <div class="stat">
           <span class="stat-label">All-Sonnet baseline</span>
           <span class="stat-value">$0.9566</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Turns left out (model has no price)</span>
+          <span class="stat-value">0</span>
         </div>
         <div class="stat">
           <span class="stat-label">Net savings</span>
@@ -668,10 +721,10 @@
       <div class="timeline-title">Event Timeline</div>
       <div class="event-list" id="eventList">
         
-            <div class="event-item session-sha256:demo-session-01" data-session="sha256:demo-session-01" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-01" data-session="sha256:demo-session-01" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 10:00:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 5:00:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -685,10 +738,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-02" data-session="sha256:demo-session-02" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-02" data-session="sha256:demo-session-02" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 10:01:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 5:01:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -702,10 +755,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-03" data-session="sha256:demo-session-03" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-03" data-session="sha256:demo-session-03" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 10:02:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 5:02:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -719,10 +772,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-04" data-session="sha256:demo-session-04" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-04" data-session="sha256:demo-session-04" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 10:03:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 5:03:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -736,10 +789,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-05" data-session="sha256:demo-session-05" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-05" data-session="sha256:demo-session-05" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 10:04:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 5:04:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -753,10 +806,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-06" data-session="sha256:demo-session-06" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-06" data-session="sha256:demo-session-06" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 10:05:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 5:05:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -770,10 +823,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-07" data-session="sha256:demo-session-07" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-07" data-session="sha256:demo-session-07" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 10:06:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 5:06:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -787,10 +840,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-08" data-session="sha256:demo-session-08" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-08" data-session="sha256:demo-session-08" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 10:07:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 5:07:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -804,10 +857,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-09" data-session="sha256:demo-session-09" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-09" data-session="sha256:demo-session-09" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 10:08:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 5:08:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -821,10 +874,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-10" data-session="sha256:demo-session-10" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-10" data-session="sha256:demo-session-10" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 10:09:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 5:09:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -838,10 +891,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-11" data-session="sha256:demo-session-11" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-11" data-session="sha256:demo-session-11" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 10:10:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 5:10:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -855,10 +908,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-12" data-session="sha256:demo-session-12" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-12" data-session="sha256:demo-session-12" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 10:11:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 5:11:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -872,10 +925,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-01" data-session="sha256:demo-session-01" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-01" data-session="sha256:demo-session-01" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 10:12:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 5:12:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -889,10 +942,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-02" data-session="sha256:demo-session-02" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-02" data-session="sha256:demo-session-02" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 10:13:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 5:13:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -906,10 +959,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-03" data-session="sha256:demo-session-03" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-03" data-session="sha256:demo-session-03" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 10:14:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 5:14:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -923,10 +976,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-04" data-session="sha256:demo-session-04" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-04" data-session="sha256:demo-session-04" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 10:15:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 5:15:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -940,10 +993,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-05" data-session="sha256:demo-session-05" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-05" data-session="sha256:demo-session-05" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 10:16:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 5:16:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -957,10 +1010,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-06" data-session="sha256:demo-session-06" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-06" data-session="sha256:demo-session-06" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 10:17:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 5:17:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -974,10 +1027,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-07" data-session="sha256:demo-session-07" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-07" data-session="sha256:demo-session-07" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 10:18:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 5:18:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -991,10 +1044,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-08" data-session="sha256:demo-session-08" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-08" data-session="sha256:demo-session-08" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 10:19:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 5:19:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -1008,10 +1061,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-04" data-session="sha256:demo-session-04" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-04" data-session="sha256:demo-session-04" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 11:00:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 6:00:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1025,10 +1078,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-05" data-session="sha256:demo-session-05" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-05" data-session="sha256:demo-session-05" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 11:01:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 6:01:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1042,10 +1095,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-06" data-session="sha256:demo-session-06" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-06" data-session="sha256:demo-session-06" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 11:02:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 6:02:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1059,10 +1112,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-07" data-session="sha256:demo-session-07" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-07" data-session="sha256:demo-session-07" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 11:03:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 6:03:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1076,10 +1129,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-08" data-session="sha256:demo-session-08" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-08" data-session="sha256:demo-session-08" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 11:04:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 6:04:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1093,10 +1146,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-09" data-session="sha256:demo-session-09" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-09" data-session="sha256:demo-session-09" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 11:05:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 6:05:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1110,10 +1163,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-10" data-session="sha256:demo-session-10" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-10" data-session="sha256:demo-session-10" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 11:06:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 6:06:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1127,10 +1180,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-11" data-session="sha256:demo-session-11" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-11" data-session="sha256:demo-session-11" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 11:07:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 6:07:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1144,10 +1197,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-12" data-session="sha256:demo-session-12" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-12" data-session="sha256:demo-session-12" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 11:08:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 6:08:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1161,10 +1214,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-01" data-session="sha256:demo-session-01" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-01" data-session="sha256:demo-session-01" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 11:09:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 6:09:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1178,10 +1231,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-02" data-session="sha256:demo-session-02" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-02" data-session="sha256:demo-session-02" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 11:10:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 6:10:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1195,10 +1248,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-03" data-session="sha256:demo-session-03" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-03" data-session="sha256:demo-session-03" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 11:11:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 6:11:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1212,10 +1265,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-04" data-session="sha256:demo-session-04" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-04" data-session="sha256:demo-session-04" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 11:12:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 6:12:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1229,10 +1282,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-05" data-session="sha256:demo-session-05" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-05" data-session="sha256:demo-session-05" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 11:13:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 6:13:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1246,10 +1299,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-06" data-session="sha256:demo-session-06" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-06" data-session="sha256:demo-session-06" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 11:14:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 6:14:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1263,10 +1316,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-07" data-session="sha256:demo-session-07" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-07" data-session="sha256:demo-session-07" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 11:15:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 6:15:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1280,10 +1333,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-08" data-session="sha256:demo-session-08" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-08" data-session="sha256:demo-session-08" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 11:16:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 6:16:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1297,10 +1350,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-09" data-session="sha256:demo-session-09" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-09" data-session="sha256:demo-session-09" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 11:17:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 6:17:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1314,10 +1367,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-10" data-session="sha256:demo-session-10" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-10" data-session="sha256:demo-session-10" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 11:18:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 6:18:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1331,10 +1384,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-11" data-session="sha256:demo-session-11" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-11" data-session="sha256:demo-session-11" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 11:19:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 6:19:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1348,10 +1401,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-12" data-session="sha256:demo-session-12" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-12" data-session="sha256:demo-session-12" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 11:20:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 6:20:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1365,10 +1418,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-01" data-session="sha256:demo-session-01" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-01" data-session="sha256:demo-session-01" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 11:21:00 AM</span>
+                <span class="event-timestamp">6/1/2026, 6:21:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1382,10 +1435,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-08" data-session="sha256:demo-session-08" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-08" data-session="sha256:demo-session-08" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 12:00:00 PM</span>
+                <span class="event-timestamp">6/1/2026, 7:00:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge complex">complex</span></div>
@@ -1399,10 +1452,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-09" data-session="sha256:demo-session-09" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-09" data-session="sha256:demo-session-09" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 12:01:00 PM</span>
+                <span class="event-timestamp">6/1/2026, 7:01:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge complex">complex</span></div>
@@ -1416,10 +1469,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-10" data-session="sha256:demo-session-10" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-10" data-session="sha256:demo-session-10" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 12:02:00 PM</span>
+                <span class="event-timestamp">6/1/2026, 7:02:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge complex">complex</span></div>
@@ -1433,10 +1486,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-11" data-session="sha256:demo-session-11" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-11" data-session="sha256:demo-session-11" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 12:03:00 PM</span>
+                <span class="event-timestamp">6/1/2026, 7:03:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge complex">complex</span></div>
@@ -1450,10 +1503,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-12" data-session="sha256:demo-session-12" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-12" data-session="sha256:demo-session-12" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 12:04:00 PM</span>
+                <span class="event-timestamp">6/1/2026, 7:04:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge complex">complex</span></div>
@@ -1467,10 +1520,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-01" data-session="sha256:demo-session-01" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-01" data-session="sha256:demo-session-01" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 12:05:00 PM</span>
+                <span class="event-timestamp">6/1/2026, 7:05:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge complex">complex</span></div>
@@ -1484,10 +1537,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-02" data-session="sha256:demo-session-02" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-02" data-session="sha256:demo-session-02" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 12:06:00 PM</span>
+                <span class="event-timestamp">6/1/2026, 7:06:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge complex">complex</span></div>
@@ -1501,10 +1554,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-03" data-session="sha256:demo-session-03" data-type="turn_complete">
+            <div class="event-item session-sha256_demo-session-03" data-session="sha256:demo-session-03" data-type="turn_complete">
               <div class="event-header">
                 <span class="event-type">turn_complete</span>
-                <span class="event-timestamp">6/1/2026, 12:07:00 PM</span>
+                <span class="event-timestamp">6/1/2026, 7:07:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge complex">complex</span></div>
@@ -1518,10 +1571,10 @@
               </div>
             </div>
           
-            <div class="event-item type-override session-sha256:demo-session-02" data-session="sha256:demo-session-02" data-type="manual_override">
+            <div class="event-item type-override session-sha256_demo-session-02" data-session="sha256:demo-session-02" data-type="manual_override">
               <div class="event-header">
                 <span class="event-type override">manual_override</span>
-                <span class="event-timestamp">6/1/2026, 12:40:00 PM</span>
+                <span class="event-timestamp">6/1/2026, 7:40:00 AM</span>
               </div>
               <div class="event-details">
                 
@@ -1535,10 +1588,10 @@
               </div>
             </div>
           
-            <div class="event-item type-override session-sha256:demo-session-05" data-session="sha256:demo-session-05" data-type="manual_override">
+            <div class="event-item type-override session-sha256_demo-session-05" data-session="sha256:demo-session-05" data-type="manual_override">
               <div class="event-header">
                 <span class="event-type override">manual_override</span>
-                <span class="event-timestamp">6/1/2026, 12:45:00 PM</span>
+                <span class="event-timestamp">6/1/2026, 7:45:00 AM</span>
               </div>
               <div class="event-details">
                 
@@ -1552,10 +1605,10 @@
               </div>
             </div>
           
-            <div class="event-item session-sha256:demo-session-06" data-session="sha256:demo-session-06" data-type="escalation_blocked_thinking">
+            <div class="event-item session-sha256_demo-session-06" data-session="sha256:demo-session-06" data-type="escalation_blocked_thinking">
               <div class="event-header">
                 <span class="event-type">escalation_blocked_thinking</span>
-                <span class="event-timestamp">6/1/2026, 12:50:00 PM</span>
+                <span class="event-timestamp">6/1/2026, 7:50:00 AM</span>
               </div>
               <div class="event-details">
                 
@@ -1569,10 +1622,10 @@
               </div>
             </div>
           
-            <div class="event-item type-route session-sha256:demo-session-01" data-session="sha256:demo-session-01" data-type="subagent_route">
+            <div class="event-item type-route session-sha256_demo-session-01" data-session="sha256:demo-session-01" data-type="subagent_route">
               <div class="event-header">
                 <span class="event-type route">subagent_route</span>
-                <span class="event-timestamp">6/1/2026, 1:00:00 PM</span>
+                <span class="event-timestamp">6/1/2026, 8:00:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -1586,10 +1639,10 @@
               </div>
             </div>
           
-            <div class="event-item type-route session-sha256:demo-session-02" data-session="sha256:demo-session-02" data-type="subagent_route">
+            <div class="event-item type-route session-sha256_demo-session-02" data-session="sha256:demo-session-02" data-type="subagent_route">
               <div class="event-header">
                 <span class="event-type route">subagent_route</span>
-                <span class="event-timestamp">6/1/2026, 1:01:00 PM</span>
+                <span class="event-timestamp">6/1/2026, 8:01:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -1603,10 +1656,10 @@
               </div>
             </div>
           
-            <div class="event-item type-route session-sha256:demo-session-03" data-session="sha256:demo-session-03" data-type="subagent_route">
+            <div class="event-item type-route session-sha256_demo-session-03" data-session="sha256:demo-session-03" data-type="subagent_route">
               <div class="event-header">
                 <span class="event-type route">subagent_route</span>
-                <span class="event-timestamp">6/1/2026, 1:02:00 PM</span>
+                <span class="event-timestamp">6/1/2026, 8:02:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -1620,10 +1673,10 @@
               </div>
             </div>
           
-            <div class="event-item type-route session-sha256:demo-session-04" data-session="sha256:demo-session-04" data-type="subagent_route">
+            <div class="event-item type-route session-sha256_demo-session-04" data-session="sha256:demo-session-04" data-type="subagent_route">
               <div class="event-header">
                 <span class="event-type route">subagent_route</span>
-                <span class="event-timestamp">6/1/2026, 1:03:00 PM</span>
+                <span class="event-timestamp">6/1/2026, 8:03:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -1637,10 +1690,10 @@
               </div>
             </div>
           
-            <div class="event-item type-route session-sha256:demo-session-05" data-session="sha256:demo-session-05" data-type="subagent_route">
+            <div class="event-item type-route session-sha256_demo-session-05" data-session="sha256:demo-session-05" data-type="subagent_route">
               <div class="event-header">
                 <span class="event-type route">subagent_route</span>
-                <span class="event-timestamp">6/1/2026, 1:04:00 PM</span>
+                <span class="event-timestamp">6/1/2026, 8:04:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -1654,10 +1707,10 @@
               </div>
             </div>
           
-            <div class="event-item type-route session-sha256:demo-session-06" data-session="sha256:demo-session-06" data-type="subagent_route">
+            <div class="event-item type-route session-sha256_demo-session-06" data-session="sha256:demo-session-06" data-type="subagent_route">
               <div class="event-header">
                 <span class="event-type route">subagent_route</span>
-                <span class="event-timestamp">6/1/2026, 1:05:00 PM</span>
+                <span class="event-timestamp">6/1/2026, 8:05:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -1671,10 +1724,10 @@
               </div>
             </div>
           
-            <div class="event-item type-route session-sha256:demo-session-07" data-session="sha256:demo-session-07" data-type="subagent_route">
+            <div class="event-item type-route session-sha256_demo-session-07" data-session="sha256:demo-session-07" data-type="subagent_route">
               <div class="event-header">
                 <span class="event-type route">subagent_route</span>
-                <span class="event-timestamp">6/1/2026, 1:06:00 PM</span>
+                <span class="event-timestamp">6/1/2026, 8:06:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -1688,10 +1741,10 @@
               </div>
             </div>
           
-            <div class="event-item type-route session-sha256:demo-session-08" data-session="sha256:demo-session-08" data-type="subagent_route">
+            <div class="event-item type-route session-sha256_demo-session-08" data-session="sha256:demo-session-08" data-type="subagent_route">
               <div class="event-header">
                 <span class="event-type route">subagent_route</span>
-                <span class="event-timestamp">6/1/2026, 1:07:00 PM</span>
+                <span class="event-timestamp">6/1/2026, 8:07:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge mechanical">mechanical</span></div>
@@ -1705,10 +1758,10 @@
               </div>
             </div>
           
-            <div class="event-item type-route session-sha256:demo-session-03" data-session="sha256:demo-session-03" data-type="subagent_route">
+            <div class="event-item type-route session-sha256_demo-session-03" data-session="sha256:demo-session-03" data-type="subagent_route">
               <div class="event-header">
                 <span class="event-type route">subagent_route</span>
-                <span class="event-timestamp">6/1/2026, 1:10:00 PM</span>
+                <span class="event-timestamp">6/1/2026, 8:10:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1722,10 +1775,10 @@
               </div>
             </div>
           
-            <div class="event-item type-route session-sha256:demo-session-04" data-session="sha256:demo-session-04" data-type="subagent_route">
+            <div class="event-item type-route session-sha256_demo-session-04" data-session="sha256:demo-session-04" data-type="subagent_route">
               <div class="event-header">
                 <span class="event-type route">subagent_route</span>
-                <span class="event-timestamp">6/1/2026, 1:11:00 PM</span>
+                <span class="event-timestamp">6/1/2026, 8:11:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1739,10 +1792,10 @@
               </div>
             </div>
           
-            <div class="event-item type-route session-sha256:demo-session-05" data-session="sha256:demo-session-05" data-type="subagent_route">
+            <div class="event-item type-route session-sha256_demo-session-05" data-session="sha256:demo-session-05" data-type="subagent_route">
               <div class="event-header">
                 <span class="event-type route">subagent_route</span>
-                <span class="event-timestamp">6/1/2026, 1:12:00 PM</span>
+                <span class="event-timestamp">6/1/2026, 8:12:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge routine">routine</span></div>
@@ -1756,10 +1809,10 @@
               </div>
             </div>
           
-            <div class="event-item type-route session-sha256:demo-session-01" data-session="sha256:demo-session-01" data-type="subagent_route">
+            <div class="event-item type-route session-sha256_demo-session-01" data-session="sha256:demo-session-01" data-type="subagent_route">
               <div class="event-header">
                 <span class="event-type route">subagent_route</span>
-                <span class="event-timestamp">6/1/2026, 1:20:00 PM</span>
+                <span class="event-timestamp">6/1/2026, 8:20:00 AM</span>
               </div>
               <div class="event-details">
                 <div class="event-detail"><strong>Tier:</strong> <span class="badge complex">complex</span></div>

@@ -8,7 +8,7 @@ This repository enforces five security invariants by design:
 
 1. **Built-in Security Guard Strictly First (`prependPlugins[0]`):**
    - Defining `prependPlugins` in Claude Code managed settings replaces the default loading chain.
-   - `cc-plugin-sec-default@builtin` **must always sit at index `0`**, strictly ahead of `model-router`, with `allowManagedModsOnly: true`.
+   - `cc-plugin-sec-default@builtin` **must always sit at index `0`**, strictly ahead of `router`, with `allowManagedModsOnly: true`.
    - Enforced automatically by `npm run config:lint` (`infra/managed-settings/lint.mjs`).
 2. **Zero Prompt Egress Outside Anthropic:**
    - Classification uses `$.model.complete({ model: 'haiku', ... })` on the user's existing Anthropic plan/contract—never a third-party external routing API.
@@ -20,7 +20,7 @@ This repository enforces five security invariants by design:
    - Production managed-settings overlays (`prod-*`) must pin marketplace sources to immutable semver tags (`vX.Y.Z`) with `autoUpdate: false`—never a moving `main` branch.
    - Enforced automatically by `npm run config:lint`.
 5. **Instant, Guard-Preserving Kill Switch:**
-   - Setting `pluginConfigs["model-router@<marketplace>"].options.mode = "off"` halts all routing and classifier calls immediately without uninstalling the plugin or altering `prependPlugins`.
+   - Setting `pluginConfigs["router@<marketplace>"].options.mode = "off"` halts all routing and classifier calls immediately without uninstalling the plugin or altering `prependPlugins`.
 
 ## Supported Versions
 

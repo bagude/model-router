@@ -26,13 +26,13 @@ import {
   isShortApproval,
   extractPin,
   isControlCommand,
-} from '../plugins/model-router/hooks/policy.ts';
+} from '../plugins/router/hooks/policy.ts';
 import {
   createInitialState,
   resetRouteState,
   maxTier,
-} from '../plugins/model-router/hooks/state.ts';
-import { MODEL_BY_TIER } from '../plugins/model-router/hooks/rubric.ts';
+} from '../plugins/router/hooks/state.ts';
+import { MODEL_BY_TIER } from '../plugins/router/hooks/rubric.ts';
 import { DEFAULT_CLASSIFIER_MODEL, tokenCostUsd, priceModelId } from './pricing.mjs';
 
 const STRATEGIES = [
@@ -159,7 +159,7 @@ async function classifyLive(payload, model) {
     throw new Error('--live mode requires ANTHROPIC_API_KEY in environment');
   }
   
-  const { RUBRIC_PROMPT } = await import('../plugins/model-router/hooks/rubric.ts');
+  const { RUBRIC_PROMPT } = await import('../plugins/router/hooks/rubric.ts');
   
   const resp = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',

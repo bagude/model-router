@@ -42,7 +42,7 @@ function makeValidConfig(overrides = {}) {
           engineer: "high",
         },
       },
-      prependPlugins: [SEC_DEFAULT_PLUGIN, "model-router@model-router-prod"],
+      prependPlugins: [SEC_DEFAULT_PLUGIN, "router@model-router-prod"],
       extraKnownMarketplaces: {
         "model-router-prod": {
           source: {
@@ -54,7 +54,7 @@ function makeValidConfig(overrides = {}) {
         },
       },
       enabledPlugins: {
-        "model-router@model-router-prod": true,
+        "router@model-router-prod": true,
       },
       pluginConfigs: {
         [SEC_DEFAULT_PLUGIN]: {
@@ -62,7 +62,7 @@ function makeValidConfig(overrides = {}) {
             allowManagedModsOnly: true,
           },
         },
-        "model-router@model-router-prod": {
+        "router@model-router-prod": {
           options: {
             mode: "live",
             allowCrossModelThinkingSwitch: false,
@@ -85,21 +85,21 @@ describe("render.mjs", () => {
       },
     };
     const overlay = {
-      prependPlugins: [SEC_DEFAULT_PLUGIN, "model-router@model-router-pilot"],
+      prependPlugins: [SEC_DEFAULT_PLUGIN, "router@model-router-pilot"],
       pluginConfigs: {
-        "model-router@model-router-pilot": { options: { mode: "shadow" } },
+        "router@model-router-pilot": { options: { mode: "shadow" } },
       },
     };
 
     const merged = deepMerge(base, overlay);
 
     assert.equal(merged.model, "sonnet");
-    assert.deepEqual(merged.prependPlugins, [SEC_DEFAULT_PLUGIN, "model-router@model-router-pilot"]);
+    assert.deepEqual(merged.prependPlugins, [SEC_DEFAULT_PLUGIN, "router@model-router-pilot"]);
     assert.equal(merged.pluginConfigs[SEC_DEFAULT_PLUGIN].options.allowManagedModsOnly, true);
-    assert.equal(merged.pluginConfigs["model-router@model-router-pilot"].options.mode, "shadow");
+    assert.equal(merged.pluginConfigs["router@model-router-pilot"].options.mode, "shadow");
     // Ensure base was not mutated
     assert.deepEqual(base.prependPlugins, [SEC_DEFAULT_PLUGIN]);
-    assert.equal("model-router@model-router-pilot" in base.pluginConfigs, false);
+    assert.equal("router@model-router-pilot" in base.pluginConfigs, false);
   });
 
   it("renders complete, self-contained non-merging configs for all 4 rollout phases", () => {
@@ -131,10 +131,10 @@ describe("render.mjs", () => {
       const shadow = readGroup("pilot-shadow");
       assert.equal(shadow.model, "sonnet");
       assert.equal(shadow.extraKnownMarketplaces["model-router-pilot"].source.ref, "pilot-v1");
-      assert.equal(shadow.enabledPlugins["model-router@model-router-pilot"], true);
-      assert.deepEqual(shadow.prependPlugins, [SEC_DEFAULT_PLUGIN, "model-router@model-router-pilot"]);
+      assert.equal(shadow.enabledPlugins["router@model-router-pilot"], true);
+      assert.deepEqual(shadow.prependPlugins, [SEC_DEFAULT_PLUGIN, "router@model-router-pilot"]);
       assert.equal(shadow.pluginConfigs[SEC_DEFAULT_PLUGIN].options.allowManagedModsOnly, true);
-      assert.deepEqual(shadow.pluginConfigs["model-router@model-router-pilot"].options, {
+      assert.deepEqual(shadow.pluginConfigs["router@model-router-pilot"].options, {
         mode: "shadow",
         strategy: "balanced",
         allowCrossModelThinkingSwitch: false,
@@ -144,19 +144,19 @@ describe("render.mjs", () => {
       // Phase 4: pilot-live
       const live = readGroup("pilot-live");
       assert.equal(live.extraKnownMarketplaces["model-router-pilot"].source.ref, "pilot-v1");
-      assert.equal(live.pluginConfigs["model-router@model-router-pilot"].options.mode, "live");
-      assert.equal(live.pluginConfigs["model-router@model-router-pilot"].options.strategy, "balanced");
+      assert.equal(live.pluginConfigs["router@model-router-pilot"].options.mode, "live");
+      assert.equal(live.pluginConfigs["router@model-router-pilot"].options.strategy, "balanced");
       assert.equal(live.pluginConfigs[SEC_DEFAULT_PLUGIN].options.allowManagedModsOnly, true);
 
       // Phase 5: prod-rollout
       const prod = readGroup("prod-rollout");
-      assert.equal(prod.extraKnownMarketplaces["model-router-prod"].source.ref, "v0.3.0");
+      assert.equal(prod.extraKnownMarketplaces["model-router-prod"].source.ref, "v0.3.1");
       assert.equal(prod.env?.ENABLE_TOOL_SEARCH, "auto:5");
       assert.equal(prod.extraKnownMarketplaces["model-router-prod"].autoUpdate, false);
-      assert.equal(prod.enabledPlugins["model-router@model-router-prod"], true);
-      assert.deepEqual(prod.prependPlugins, [SEC_DEFAULT_PLUGIN, "model-router@model-router-prod"]);
-      assert.equal(prod.pluginConfigs["model-router@model-router-prod"].options.mode, "live");
-      assert.equal(prod.pluginConfigs["model-router@model-router-prod"].options.strategy, "balanced");
+      assert.equal(prod.enabledPlugins["router@model-router-prod"], true);
+      assert.deepEqual(prod.prependPlugins, [SEC_DEFAULT_PLUGIN, "router@model-router-prod"]);
+      assert.equal(prod.pluginConfigs["router@model-router-prod"].options.mode, "live");
+      assert.equal(prod.pluginConfigs["router@model-router-prod"].options.strategy, "balanced");
       assert.equal(prod.pluginConfigs[SEC_DEFAULT_PLUGIN].options.allowManagedModsOnly, true);
 
       // --check passes when up to date
@@ -199,7 +199,7 @@ describe("lint.mjs security & governance rules", () => {
 
   it("Rule 1: catches inverted, missing, empty, or duplicate prependPlugins", () => {
     const inverted = makeValidConfig({
-      prependPlugins: ["model-router@model-router-prod", SEC_DEFAULT_PLUGIN],
+      prependPlugins: ["router@model-router-prod", SEC_DEFAULT_PLUGIN],
     });
     const resInverted = lintConfig(inverted, "prod-rollout");
     assert.ok(resInverted.errors.some((e) => e.includes("[Rule 1]")));
@@ -214,7 +214,7 @@ describe("lint.mjs security & governance rules", () => {
     assert.ok(resEmpty.errors.some((e) => e.includes("[Rule 1]")));
 
     const dup = makeValidConfig({
-      prependPlugins: [SEC_DEFAULT_PLUGIN, "model-router@model-router-prod", "model-router@model-router-prod"],
+      prependPlugins: [SEC_DEFAULT_PLUGIN, "router@model-router-prod", "router@model-router-prod"],
     });
     const resDup = lintConfig(dup, "prod-rollout");
     assert.ok(resDup.errors.some((e) => e.includes("Duplicate")));
@@ -238,21 +238,21 @@ describe("lint.mjs security & governance rules", () => {
   it("Rule 3: catches invalid or missing router mode and accepts off/shadow/live", () => {
     const invalidMode = makeValidConfig({
       pluginConfigs: {
-        "model-router@model-router-prod": { options: { mode: "turbo" } },
+        "router@model-router-prod": { options: { mode: "turbo" } },
       },
     });
     const resInvalid = lintConfig(invalidMode, "prod-rollout");
     assert.ok(resInvalid.errors.some((e) => e.includes("[Rule 3]")));
 
     const missingMode = makeValidConfig();
-    delete missingMode.pluginConfigs["model-router@model-router-prod"].options.mode;
+    delete missingMode.pluginConfigs["router@model-router-prod"].options.mode;
     const resMissing = lintConfig(missingMode, "prod-rollout");
     assert.ok(resMissing.errors.some((e) => e.includes("[Rule 3]")));
 
     for (const validMode of ["off", "shadow", "live"]) {
       const cfg = makeValidConfig({
         pluginConfigs: {
-          "model-router@model-router-prod": { options: { mode: validMode } },
+          "router@model-router-prod": { options: { mode: validMode } },
         },
       });
       const res = lintConfig(cfg, "prod-rollout");
@@ -261,7 +261,7 @@ describe("lint.mjs security & governance rules", () => {
 
     const invalidStrategy = makeValidConfig({
       pluginConfigs: {
-        "model-router@model-router-prod": { options: { strategy: "yolo" } },
+        "router@model-router-prod": { options: { strategy: "yolo" } },
       },
     });
     assert.ok(lintConfig(invalidStrategy, "prod-rollout").errors.some((e) => e.includes("[Rule 3]")));
@@ -269,7 +269,7 @@ describe("lint.mjs security & governance rules", () => {
     for (const validStrategy of ["subagents-only", "balanced", "aggressive"]) {
       const cfg = makeValidConfig({
         pluginConfigs: {
-          "model-router@model-router-prod": { options: { strategy: validStrategy } },
+          "router@model-router-prod": { options: { strategy: validStrategy } },
         },
       });
       const res = lintConfig(cfg, "prod-rollout");
@@ -307,22 +307,22 @@ describe("lint.mjs security & governance rules", () => {
 
     // Non-prod pilot config may use pilot-v1
     const pilotCfg = makeValidConfig({
-      prependPlugins: [SEC_DEFAULT_PLUGIN, "model-router@model-router-pilot"],
+      prependPlugins: [SEC_DEFAULT_PLUGIN, "router@model-router-pilot"],
       extraKnownMarketplaces: {
         "model-router-pilot": {
           source: { source: "github", repo: "org/model-router", ref: "pilot-v1" },
           autoUpdate: false,
         },
       },
-      enabledPlugins: { "model-router@model-router-pilot": true },
+      enabledPlugins: { "router@model-router-pilot": true },
       pluginConfigs: {
         [SEC_DEFAULT_PLUGIN]: { options: { allowManagedModsOnly: true } },
-        "model-router@model-router-pilot": { options: { mode: "shadow" } },
+        "router@model-router-pilot": { options: { mode: "shadow" } },
       },
     });
-    delete pilotCfg.enabledPlugins["model-router@model-router-prod"];
+    delete pilotCfg.enabledPlugins["router@model-router-prod"];
     delete pilotCfg.extraKnownMarketplaces["model-router-prod"];
-    delete pilotCfg.pluginConfigs["model-router@model-router-prod"];
+    delete pilotCfg.pluginConfigs["router@model-router-prod"];
     assert.equal(lintConfig(pilotCfg, "pilot-shadow").errors.length, 0);
   });
 
@@ -341,7 +341,7 @@ describe("lint.mjs security & governance rules", () => {
 
     const fableAutoRoute = makeValidConfig({
       pluginConfigs: {
-        "model-router@model-router-prod": {
+        "router@model-router-prod": {
           options: {
             mode: "live",
             routes: { complex: "fable" },
@@ -431,7 +431,7 @@ describe("lint.mjs security & governance rules", () => {
     const tmpDist = makeTempDir("cc-router-lint-cli-");
     try {
       const broken = makeValidConfig({
-        prependPlugins: ["model-router@model-router-prod", SEC_DEFAULT_PLUGIN],
+        prependPlugins: ["router@model-router-prod", SEC_DEFAULT_PLUGIN],
       });
       fs.writeFileSync(path.join(tmpDist, "prod-rollout.json"), JSON.stringify(broken, null, 2));
 

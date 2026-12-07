@@ -1,16 +1,16 @@
 {
   "name": "model-router",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "license": "MIT",
   "type": "module",
-  "description": "Open-source Claude Code model routing plugin, Enterprise managed-settings config-as-code, offline benchmark suite, and live Phase 0 verification harness.",
+  "description": "Open-source Claude Code governance plugins (router, gateway, standards, guardrails), Enterprise managed-settings config-as-code, offline benchmark suite, and live Phase 0 verification harness.",
   "engines": {
     "node": ">=22.18.0"
   },
   "scripts": {
-    "test:unit": "node --test plugins/model-router/tests/policy.unit.mjs plugins/model-router/tests/session-start.unit.mjs plugins/mcp-hub/tests/mcp-hub.test.mjs plugins/golden-path/tests/packs.unit.mjs plugins/app-builder-guard/tests/guard.unit.mjs infra/managed-settings/managed-settings.test.mjs infra/test-inventory.test.mjs evals/classifier-accuracy-eval.test.mjs evals/dashboard.test.mjs evals/session-replay.test.mjs",
-    "test:mod": "claude plugin test plugins/model-router && claude plugin test plugins/golden-path && claude plugin test plugins/app-builder-guard",
-    "validate": "claude plugin validate --strict . && claude plugin validate --strict plugins/model-router && claude plugin validate --strict plugins/mcp-hub && claude plugin validate --strict plugins/golden-path && claude plugin validate --strict plugins/app-builder-guard",
+    "test:unit": "node --test plugins/router/tests/policy.unit.mjs plugins/router/tests/session-start.unit.mjs plugins/gateway/tests/gateway.test.mjs plugins/standards/tests/packs.unit.mjs plugins/guardrails/tests/guard.unit.mjs infra/managed-settings/managed-settings.test.mjs infra/test-inventory.test.mjs evals/classifier-accuracy-eval.test.mjs evals/dashboard.test.mjs evals/session-replay.test.mjs",
+    "test:mod": "claude plugin test plugins/router && claude plugin test plugins/standards && claude plugin test plugins/guardrails",
+    "validate": "claude plugin validate --strict . && claude plugin validate --strict plugins/router && claude plugin validate --strict plugins/gateway && claude plugin validate --strict plugins/standards && claude plugin validate --strict plugins/guardrails",
     "config:build": "node infra/managed-settings/render.mjs",
     "config:check": "node infra/managed-settings/render.mjs --check",
     "config:lint": "node infra/managed-settings/lint.mjs",

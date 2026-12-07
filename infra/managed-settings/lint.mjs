@@ -5,7 +5,7 @@
  * Enforces:
  *   Rule 1: prependPlugins[0] MUST be "cc-plugin-sec-default@builtin".
  *   Rule 2: pluginConfigs["cc-plugin-sec-default@builtin"].options.allowManagedModsOnly MUST be true.
- *   Rule 3: Every enabled model-router@* plugin MUST declare options.mode in ["off", "shadow", "live"].
+ *   Rule 3: Every enabled router@* (or legacy model-router@*) plugin MUST declare options.mode in ["off", "shadow", "live"].
  *   Rule 4: Production configs (prod-*) MUST pin marketplace refs to immutable semver tags (never main/master)
  *           and must not enable autoUpdate.
  *   Rule 5: No config may default to or auto-route to "fable".
@@ -31,7 +31,7 @@ export const VALID_ROUTER_STRATEGIES = new Set(["subagents-only", "balanced", "a
 export const SEMVER_TAG_RE = /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 export const FORBIDDEN_PROD_REFS = new Set(["main", "master", "head", "latest"]);
 
-const ROUTER_PLUGIN_RE = /^model-router@/;
+const ROUTER_PLUGIN_RE = /^(?:router|model-router)@/;
 const SAMPLE_MARKETPLACE_REPO = "org/model-router";
 const SAMPLE_OWNERS = new Set(["org", "your-org", "example-org"]);
 const GITHUB_OWNER_RE = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i;
@@ -108,7 +108,7 @@ export function lintConfig(config, rawGroupName, { deployOwner } = {}) {
   } else {
     if (config.prependPlugins[0] !== SEC_DEFAULT_PLUGIN) {
       errors.push(
-        `[Rule 1][${groupName}] prependPlugins[0] must be "${SEC_DEFAULT_PLUGIN}" (found ${JSON.stringify(config.prependPlugins[0])}). Security guard must never run behind model-router.`
+        `[Rule 1][${groupName}] prependPlugins[0] must be "${SEC_DEFAULT_PLUGIN}" (found ${JSON.stringify(config.prependPlugins[0])}). Security guard must never run behind router.`
       );
     }
     const seen = new Set();
@@ -128,7 +128,7 @@ export function lintConfig(config, rawGroupName, { deployOwner } = {}) {
     );
   }
 
-  // Rule 3: Every enabled model-router@* plugin MUST declare valid options.mode in ["off", "shadow", "live"]
+  // Rule 3: Every enabled router@* (or legacy model-router@*) plugin MUST declare valid options.mode in ["off", "shadow", "live"]
   const activeRouterPlugins = new Set();
   if (isPlainObject(config.enabledPlugins)) {
     for (const [pluginId, enabled] of Object.entries(config.enabledPlugins)) {
@@ -163,7 +163,7 @@ export function lintConfig(config, rawGroupName, { deployOwner } = {}) {
       );
     }
 
-    const marketplaceName = pluginId.slice("model-router@".length);
+    const marketplaceName = pluginId.slice(pluginId.indexOf("@") + 1);
     if (marketplaceName === "builtin") continue;
     const marketplaces = config.extraKnownMarketplaces;
     if (!isPlainObject(marketplaces) || !Object.hasOwn(marketplaces, marketplaceName)) {
@@ -194,7 +194,7 @@ export function lintConfig(config, rawGroupName, { deployOwner } = {}) {
     }
   }
 
-  // Also validate any model-router@* block present in pluginConfigs even if not enabled
+  // Also validate any router@* or model-router@* block present in pluginConfigs even if not enabled
   if (isPlainObject(config.pluginConfigs)) {
     for (const [pluginId, pluginCfg] of Object.entries(config.pluginConfigs)) {
       if (ROUTER_PLUGIN_RE.test(pluginId) && !activeRouterPlugins.has(pluginId)) {

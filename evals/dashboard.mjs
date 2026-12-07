@@ -1152,7 +1152,7 @@ Options:
 
 Examples:
   node evals/dashboard.mjs --demo
-  node evals/dashboard.mjs --jsonl ~/.claude/plugins/data/model-router-model-router/model-router-metrics.jsonl
+  node evals/dashboard.mjs --jsonl ~/.claude/plugins/data/router-model-router/router-metrics.jsonl
   node evals/dashboard.mjs --jsonl logs/metrics.jsonl --output report.html --watch
 `);
     return;

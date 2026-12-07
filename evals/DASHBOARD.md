@@ -1,6 +1,6 @@
 # Telemetry Dashboard
 
-A zero-dependency local telemetry dashboard for the model-router plugin. Visualizes routing decisions, model distribution, estimated spend, cache performance, classifier latency, manual overrides, and hygiene nudges across live or shadow sessions.
+A zero-dependency local telemetry dashboard for the `router` plugin. Visualizes routing decisions, model distribution, estimated spend, cache performance, classifier latency, manual overrides, and hygiene nudges across live or shadow sessions.
 
 ## Quick Start
 
@@ -13,16 +13,16 @@ npm run dashboard -- --demo
 Generate from your local telemetry log:
 
 ```bash
-npm run dashboard -- --jsonl ~/.claude/plugins/data/model-router-model-router/model-router-metrics.jsonl
+npm run dashboard -- --jsonl ~/.claude/plugins/data/router-model-router/router-metrics.jsonl
 ```
 
 Watch mode (regenerates on file changes):
 
 ```bash
-npm run dashboard -- --jsonl ~/.claude/plugins/data/model-router-model-router/model-router-metrics.jsonl --watch
+npm run dashboard -- --jsonl ~/.claude/plugins/data/router-model-router/router-metrics.jsonl --watch
 ```
 
-The log lives in the plugin's data folder: `~/.claude/plugins/data/<plugin>-<marketplace>/model-router-metrics.jsonl`. The path above is for an install from the `model-router` marketplace; set the `jsonlPath` option to write somewhere else. The router only writes this file when its `telemetry` option is `jsonl` or `both`.
+The log lives in the plugin's data folder: `~/.claude/plugins/data/<plugin>-<marketplace>/router-metrics.jsonl`. The path above is for an install from the `model-router` marketplace; set the `jsonlPath` option to write somewhere else. The router only writes this file when its `telemetry` option is `jsonl` or `both`.
 
 The **Model Distribution** card counts finished turns by the model that actually ran, including models outside the three tiers. The **Proposed Tier** card counts what the classifier proposed; in shadow mode, and for the main thread under the `balanced` strategy, the proposal is not applied, so the two cards differ.
 
@@ -80,7 +80,7 @@ The dashboard reads only the sanitized metadata already stripped by `hooks/telem
 
 ## Log Rotation
 
-The dashboard automatically reads both the active log file and its `.1` rotation (e.g., `model-router-metrics.jsonl` and `model-router-metrics.jsonl.1`). Rotated records are merged chronologically.
+The dashboard automatically reads both the active log file and its `.1` rotation (e.g., `router-metrics.jsonl` and `router-metrics.jsonl.1`). Rotated records are merged chronologically.
 
 ## Example Workflow
 

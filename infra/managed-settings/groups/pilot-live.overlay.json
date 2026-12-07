@@ -2,7 +2,7 @@
   "managedSettingsPolicy": {
     "group": "pilot-live",
     "rolloutPhase": "phase-4-pilot-live",
-    "description": "Phase 4 Pilot Live Mode: model-router actively routes eligible turns for pilot cohort with OTEL telemetry and cross-model thinking switch disabled."
+    "description": "Phase 4 Pilot Live Mode: router actively routes eligible turns for pilot cohort with OTEL telemetry and cross-model thinking switch disabled."
   },
   "extraKnownMarketplaces": {
     "model-router-pilot": {
@@ -15,14 +15,14 @@
     }
   },
   "enabledPlugins": {
-    "model-router@model-router-pilot": true
+    "router@model-router-pilot": true
   },
   "prependPlugins": [
     "cc-plugin-sec-default@builtin",
-    "model-router@model-router-pilot"
+    "router@model-router-pilot"
   ],
   "pluginConfigs": {
-    "model-router@model-router-pilot": {
+    "router@model-router-pilot": {
       "options": {
         "mode": "live",
         "strategy": "balanced",
