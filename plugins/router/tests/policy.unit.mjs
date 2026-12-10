@@ -15,11 +15,14 @@ import {
   extractPin,
   hasStructuralComplexityFloor,
   isControlCommand,
+  isCommandLinePin,
   isLaunchModelPin,
   isShortApproval,
   modelFamily,
   parseClassifierJson,
+  parseLaunchArgs,
   sanitizeForClassifier,
+  splitWindowsCommandLine,
 } from '../hooks/policy.ts';
 import { EFFORT_BY_TIER, MODEL_BY_TIER, RUBRIC_PROMPT, TIER_RANK } from '../hooks/rubric.ts';
 import {
@@ -270,6 +273,78 @@ describe('modelFamily and isLaunchModelPin (session.start launch-model lock)', (
     assert.equal(isLaunchModelPin('claude-opus-5-5', undefined), false);
     assert.equal(isLaunchModelPin(undefined, 'sonnet'), false);
     assert.equal(isLaunchModelPin('claude-opus-5-5', 'opusplan'), false);
+  });
+});
+
+describe('launch command line: splitWindowsCommandLine, parseLaunchArgs, isCommandLinePin', () => {
+  it('splits a Windows command line by the CommandLineToArgvW rules', () => {
+    assert.deepEqual(splitWindowsCommandLine('C:\\bin\\claude.exe -p "two words" --model x'), [
+      'C:\\bin\\claude.exe',
+      '-p',
+      'two words',
+      '--model',
+      'x',
+    ]);
+    // Escaped quotes inside a quoted JSON argument stay in one argument.
+    assert.deepEqual(splitWindowsCommandLine('a --settings "{\\"model\\":\\"opus\\"}" b'), [
+      'a',
+      '--settings',
+      '{"model":"opus"}',
+      'b',
+    ]);
+    // 2n backslashes before a quote: n backslashes, quote toggles; others literal.
+    assert.deepEqual(splitWindowsCommandLine('a "C:\\dir\\\\" b\\c'), ['a', 'C:\\dir\\', 'b\\c']);
+    assert.deepEqual(splitWindowsCommandLine('a "say ""hi"""'), ['a', 'say "hi"']);
+    assert.deepEqual(splitWindowsCommandLine('a "" b'), ['a', '', 'b']);
+    assert.deepEqual(splitWindowsCommandLine('  a\t\tb \r\n'), ['a', 'b']);
+  });
+
+  it('reads --model and --input-format in both spellings; text inside other arguments does not count', () => {
+    assert.deepEqual(parseLaunchArgs(['claude', '-p', 'hi --model opus', '--model', 'claude-haiku-5-5']), {
+      model: 'claude-haiku-5-5',
+      hostDriven: false,
+    });
+    assert.deepEqual(parseLaunchArgs(['claude', '--model=sonnet']), { model: 'sonnet', hostDriven: false });
+    assert.deepEqual(parseLaunchArgs(['claude', '--model', 'opus', '--model', 'haiku']), {
+      model: 'haiku',
+      hostDriven: false,
+    });
+    assert.deepEqual(parseLaunchArgs(['claude', '-p', 'hi']), { hostDriven: false });
+    assert.deepEqual(parseLaunchArgs(['claude', '--model=']), { hostDriven: false });
+    assert.deepEqual(parseLaunchArgs(['claude', '--model']), { hostDriven: false });
+    assert.deepEqual(parseLaunchArgs(['claude', '--', '--model', 'opus']), { hostDriven: false });
+    assert.deepEqual(
+      parseLaunchArgs(['claude', '--input-format', 'stream-json', '--model=claude-opus-5-5']),
+      { model: 'claude-opus-5-5', hostDriven: true }
+    );
+    assert.deepEqual(parseLaunchArgs(['claude', '--input-format=stream-json']), { hostDriven: true });
+    assert.deepEqual(parseLaunchArgs(['claude', '--input-format', 'text', '--model', 'x']), {
+      model: 'x',
+      hostDriven: false,
+    });
+  });
+
+  it('a bare --model followed by a flag has no value, and scanning continues from that flag', () => {
+    const hosted = parseLaunchArgs(['claude', '--model', '--input-format', 'stream-json']);
+    assert.deepEqual(hosted, { hostDriven: true });
+    assert.equal(isCommandLinePin(hosted), false);
+    const verbose = parseLaunchArgs(['claude', '--model', '--verbose']);
+    assert.deepEqual(verbose, { hostDriven: false });
+    assert.equal(isCommandLinePin(verbose), false);
+    const print = parseLaunchArgs(['claude', '--model', '-p', 'hi']);
+    assert.deepEqual(print, { hostDriven: false });
+    assert.equal(isCommandLinePin(print), false);
+    // The same for a bare --input-format: the following --model is still read.
+    assert.deepEqual(parseLaunchArgs(['claude', '--input-format', '--model', 'claude-haiku-5-5']), {
+      model: 'claude-haiku-5-5',
+      hostDriven: false,
+    });
+  });
+
+  it('pins on a typed --model only, not on a host-driven picker value', () => {
+    assert.equal(isCommandLinePin({ model: 'claude-haiku-5-5', hostDriven: false }), true);
+    assert.equal(isCommandLinePin({ model: 'claude-opus-5-5', hostDriven: true }), false);
+    assert.equal(isCommandLinePin({ hostDriven: false }), false);
   });
 });
 

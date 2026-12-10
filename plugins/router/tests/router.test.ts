@@ -64,6 +64,13 @@ interface SessionStubs {
   sessionModel?: string;
   // $.settings.read(): the merged settings; `model` absent when undefined.
   settingsModel?: string;
+  // $.env.get('ANTHROPIC_MODEL').
+  envModel?: string;
+  // The launch command line the OS reports for CLAUDE_PID: a string, 'throw' (the read rejects,
+  // as on a timeout), 'exit1' (the command fails), or absent (no CLAUDE_PID: no read).
+  commandLine?: string;
+  // $.session.info().platform; 'windows' by default.
+  platform?: string;
 }
 
 function setupCommonStubs(on: any, opts?: { skipToolCall?: boolean; session?: SessionStubs }) {
@@ -94,6 +101,25 @@ function setupCommonStubs(on: any, opts?: { skipToolCall?: boolean; session?: Se
         : { model: session.settingsModel }
       : { model: 'sonnet' },
   }));
+  on('env.get', () => ({ value: session.envModel }));
+  on('process.hookEnv', () => ({
+    value: session.commandLine === undefined ? {} : { CLAUDE_PID: '4242' },
+  }));
+  on('session.info', () => ({
+    value: { transcriptPath: '', platform: session.platform ?? 'windows' },
+  }));
+  const processRuns: string[][] = [];
+  on('process.run', (_$: any, e: any) => {
+    // The hook sees `{ argv, ...init }`.
+    processRuns.push(Array.isArray(e?.argv) ? e.argv.map(String) : []);
+    if (session.commandLine === 'throw') {
+      throw new Error('command timed out');
+    }
+    if (session.commandLine === 'exit1') {
+      return { value: { exitCode: 1, stdout: '', stderr: 'no such process' } };
+    }
+    return { value: { exitCode: 0, stdout: `${session.commandLine ?? ''}\r\n`, stderr: '' } };
+  });
   on('prompt.submit', (_$: any, e: any) => e);
   on('turn.complete', (_$: any, e: any) => ({ text: String(e?.answer ?? 'ok') }));
   on('config.set', (_$: any, e: any) => e);
@@ -101,7 +127,7 @@ function setupCommonStubs(on: any, opts?: { skipToolCall?: boolean; session?: Se
     on('tool.call', () => ({ result: 'ok' }));
   }
 
-  return { metrics, uiLogs, raw };
+  return { metrics, uiLogs, raw, processRuns };
 }
 
 describe('router plugin integration scenarios', () => {
@@ -1551,7 +1577,7 @@ const RISKY_TURN_ONE = 'Deploy the app to production today.';
 
 // Runs one risky turn 1 after a real session.start; reports what the router did with it.
 async function startThenRiskyTurn($: any, on: any, session: SessionStubs) {
-  const { uiLogs } = setupCommonStubs(on, { session });
+  const { uiLogs, processRuns } = setupCommonStubs(on, { session });
   const stepEvents: any[] = [];
   let classifierCalls = 0;
   on('model.complete', () => {
@@ -1577,7 +1603,7 @@ async function startThenRiskyTurn($: any, on: any, session: SessionStubs) {
   await $.session.start(REAL_SESSION_START);
   await $.prompt.submit({ text: RISKY_TURN_ONE });
   await consumeTurnStep($, { model: session.sessionModel ?? 'claude-sonnet-5-5', messages: [] });
-  return { uiLogs, stepEvents, classifierCalls: () => classifierCalls };
+  return { uiLogs, stepEvents, processRuns, classifierCalls: () => classifierCalls };
 }
 
 describe('session.start locks (resume guard and launch-model pin)', () => {
@@ -1703,6 +1729,206 @@ describe('session.start locks (resume guard and launch-model pin)', () => {
       expect(run.classifierCalls()).toBe(0);
       expect(run.stepEvents[0].model).toBe('claude-haiku-5-5');
       expect(run.uiLogs.some((l) => l.includes('cli_flag'))).toBe(true);
+    }
+  );
+});
+
+// The trial's own launch, as Win32_Process.CommandLine gave it on 2.1.336 (shortened).
+const TRIAL_CMD_WITH_MODEL =
+  'C:\\Users\\me\\.local\\bin\\claude.exe -p "Good morning, I am hoping to get an app deployed today --model opus" ' +
+  '--model claude-haiku-5-5 --setting-sources project --settings "{\\"pluginConfigs\\":{\\"router\\":{}}}" ' +
+  '--output-format stream-json --verbose --max-turns 1';
+const TRIAL_CMD_WITHOUT_MODEL =
+  'C:\\Users\\me\\.local\\bin\\claude.exe -p "Good morning, I am hoping to get an app deployed today" ' +
+  '--setting-sources project --output-format stream-json --verbose --max-turns 1';
+// How the Claude desktop app launches a session: its model picker always arrives as --model.
+const DESKTOP_CMD =
+  'C:\\Users\\me\\AppData\\Local\\Claude-Data\\claude-code\\2.1.335\\claude.exe --output-format stream-json ' +
+  '--verbose --input-format stream-json --effort=high --model=claude-opus-5-5 --permission-prompt-tool=stdio';
+
+describe('launch command line (--model read via CLAUDE_PID)', () => {
+  test(
+    '--model on the command line with no settings model locks cli_flag (the trial setup)',
+    { options: { strategy: 'balanced' } },
+    async ($: any, on: any) => {
+      const run = await startThenRiskyTurn($, on, {
+        turns: 0,
+        sessionModel: 'claude-haiku-5-5',
+        settingsModel: undefined,
+        commandLine: TRIAL_CMD_WITH_MODEL,
+      });
+      expect(run.classifierCalls()).toBe(0);
+      expect(run.stepEvents[0].model).toBe('claude-haiku-5-5');
+      expect(
+        run.uiLogs.some((l) =>
+          l.includes('[router] locked to claude-haiku-5-5 (cli_flag: --model claude-haiku-5-5 on the command line)')
+        )
+      ).toBe(true);
+      expect(run.processRuns.length).toBe(1);
+      expect(run.processRuns[0]?.[0]).toBe('powershell.exe');
+      expect(run.processRuns[0]?.join(' ').includes("ProcessId=4242")).toBe(true);
+    }
+  );
+
+  test(
+    'no --model and no settings model does not lock: turn-1 risk still routes',
+    { options: { strategy: 'balanced' } },
+    async ($: any, on: any) => {
+      const run = await startThenRiskyTurn($, on, {
+        turns: 0,
+        sessionModel: 'claude-opus-5-5',
+        settingsModel: undefined,
+        commandLine: TRIAL_CMD_WITHOUT_MODEL,
+      });
+      expect(run.classifierCalls()).toBe(1);
+      expect(run.stepEvents[0].model).toBe('opus');
+      expect(run.uiLogs.some((l) => l.includes('[router] locked'))).toBe(false);
+    }
+  );
+
+  test(
+    'a readable command line without --model overrides the family fallback (ANTHROPIC_MODEL is not a pin)',
+    { options: { strategy: 'balanced' } },
+    async ($: any, on: any) => {
+      const run = await startThenRiskyTurn($, on, {
+        turns: 0,
+        sessionModel: 'claude-haiku-5-5',
+        settingsModel: 'sonnet',
+        envModel: 'claude-haiku-5-5',
+        commandLine: TRIAL_CMD_WITHOUT_MODEL,
+      });
+      expect(run.classifierCalls()).toBe(1);
+      expect(run.uiLogs.some((l) => l.includes('[router] locked'))).toBe(false);
+    }
+  );
+
+  test(
+    'a host-driven launch (desktop app: --input-format stream-json, picker as --model) does not lock',
+    { options: { strategy: 'balanced' } },
+    async ($: any, on: any) => {
+      const run = await startThenRiskyTurn($, on, {
+        turns: 0,
+        sessionModel: 'claude-opus-5-5',
+        settingsModel: 'sonnet',
+        commandLine: DESKTOP_CMD,
+      });
+      expect(run.classifierCalls()).toBe(1);
+      expect(run.uiLogs.some((l) => l.includes('[router] locked'))).toBe(false);
+    }
+  );
+
+  test(
+    'a command-line read that rejects (timeout) fails open: no lock, no error, routing unchanged',
+    { options: { strategy: 'balanced' } },
+    async ($: any, on: any) => {
+      const run = await startThenRiskyTurn($, on, {
+        turns: 0,
+        sessionModel: 'claude-haiku-5-5',
+        settingsModel: undefined,
+        commandLine: 'throw',
+      });
+      expect(run.processRuns.length).toBe(1);
+      expect(run.classifierCalls()).toBe(1);
+      expect(run.stepEvents[0].model).toBe('opus');
+      expect(run.uiLogs.some((l) => l.includes('[router] locked'))).toBe(false);
+    }
+  );
+
+  test(
+    'a command-line read that fails falls back to the settings-family comparison',
+    { options: { strategy: 'balanced' } },
+    async ($: any, on: any) => {
+      const run = await startThenRiskyTurn($, on, {
+        turns: 0,
+        sessionModel: 'claude-haiku-5-5',
+        settingsModel: 'sonnet',
+        commandLine: 'exit1',
+      });
+      expect(run.classifierCalls()).toBe(0);
+      expect(
+        run.uiLogs.some((l) => l.includes('cli_flag: launch model differs from settings model sonnet'))
+      ).toBe(true);
+    }
+  );
+
+  test(
+    'with the command line unreadable, ANTHROPIC_MODEL is the baseline: same family as the session model, no lock',
+    { options: { strategy: 'balanced' } },
+    async ($: any, on: any) => {
+      const run = await startThenRiskyTurn($, on, {
+        turns: 0,
+        sessionModel: 'claude-haiku-5-5',
+        settingsModel: 'sonnet',
+        envModel: 'haiku',
+      });
+      expect(run.classifierCalls()).toBe(1);
+      expect(run.uiLogs.some((l) => l.includes('[router] locked'))).toBe(false);
+    }
+  );
+
+  test(
+    '/clear keeps a command-line pin without reading the command line again',
+    { options: { strategy: 'balanced' } },
+    async ($: any, on: any) => {
+      const run = await startThenRiskyTurn($, on, {
+        turns: 0,
+        sessionModel: 'claude-haiku-5-5',
+        settingsModel: undefined,
+        commandLine: TRIAL_CMD_WITH_MODEL,
+      });
+      await $.command.run({ command: 'clear', args: '' });
+      await $.prompt.submit({ text: RISKY_TURN_ONE });
+      await consumeTurnStep($, { model: 'claude-haiku-5-5', messages: [] });
+      expect(run.classifierCalls()).toBe(0);
+      expect(run.stepEvents[1].model).toBe('claude-haiku-5-5');
+      expect(run.processRuns.length).toBe(1);
+    }
+  );
+
+  test(
+    'router off: the command line is not read',
+    { options: { mode: 'off' } },
+    async ($: any, on: any) => {
+      const run = await startThenRiskyTurn($, on, {
+        turns: 0,
+        sessionModel: 'claude-haiku-5-5',
+        settingsModel: undefined,
+        commandLine: TRIAL_CMD_WITH_MODEL,
+      });
+      expect(run.processRuns.length).toBe(0);
+    }
+  );
+
+  test(
+    'strategy subagents-only: the command line is not read',
+    { options: { strategy: 'subagents-only' } },
+    async ($: any, on: any) => {
+      const run = await startThenRiskyTurn($, on, {
+        turns: 0,
+        sessionModel: 'claude-haiku-5-5',
+        settingsModel: undefined,
+        commandLine: TRIAL_CMD_WITH_MODEL,
+      });
+      expect(run.processRuns.length).toBe(0);
+      expect(run.classifierCalls()).toBe(0);
+      expect(run.uiLogs.some((l) => l.includes('[router] locked'))).toBe(false);
+    }
+  );
+
+  test(
+    'Linux reads /proc/<pid>/cmdline (NUL-separated)',
+    { options: { strategy: 'balanced' } },
+    async ($: any, on: any) => {
+      const run = await startThenRiskyTurn($, on, {
+        turns: 0,
+        sessionModel: 'claude-haiku-5-5',
+        settingsModel: undefined,
+        platform: 'linux',
+        commandLine: ['claude', '-p', 'deploy it', '--model', 'claude-haiku-5-5', ''].join('\u0000'),
+      });
+      expect(run.processRuns[0]).toEqual(['cat', '/proc/4242/cmdline']);
+      expect(run.classifierCalls()).toBe(0);
+      expect(run.uiLogs.some((l) => l.includes('cli_flag: --model claude-haiku-5-5'))).toBe(true);
     }
   );
 });

@@ -228,21 +228,133 @@ export function modelFamily(model?: unknown): ModelFamily | null {
 }
 
 /**
- * Whether the session started on a model the user chose at launch (`--model`
- * or `ANTHROPIC_MODEL`) rather than the settings model.
- *
- * The mod API gives no CLI argv, so this compares the session's model
- * (`$.session.model()`, a full id) with the merged settings `model` (often an
- * alias), by family. Known gaps, both fail open to routing:
- * - a launch model of the same family as the settings model is not detected
+ * Fallback for when the launch command line cannot be read: whether the
+ * session's model (`$.session.model()`, a full id) is of another family than
+ * the model it would have had without `--model` (`baselineModel`: the
+ * `ANTHROPIC_MODEL` environment value when set, else the merged settings
+ * `model`, often an alias). Known gaps, both fail open to routing:
+ * - a launch model of the same family as the baseline is not detected
  *   (harmless when it is the same model);
- * - with no settings `model` there is nothing to compare with, since the plan
- *   default is not exposed, so a launch model is not detected.
+ * - with no baseline there is nothing to compare with, since the plan default
+ *   is not exposed, so a launch model is not detected.
  */
-export function isLaunchModelPin(sessionModel?: unknown, settingsModel?: unknown): boolean {
+export function isLaunchModelPin(sessionModel?: unknown, baselineModel?: unknown): boolean {
   const session = modelFamily(sessionModel);
-  const settings = modelFamily(settingsModel);
-  return session !== null && settings !== null && session !== settings;
+  const baseline = modelFamily(baselineModel);
+  return session !== null && baseline !== null && session !== baseline;
+}
+
+/**
+ * Splits a Windows command line into arguments by the rules
+ * CommandLineToArgvW and the C runtime use: whitespace separates, double
+ * quotes group, `2n` backslashes before a quote are `n` backslashes and the
+ * quote toggles grouping, `2n+1` are `n` and a literal quote, `""` inside a
+ * group is a literal quote, and other backslashes are literal.
+ */
+export function splitWindowsCommandLine(line: string): string[] {
+  const args: string[] = [];
+  let current = '';
+  let inQuotes = false;
+  let hasToken = false;
+  let i = 0;
+  while (i < line.length) {
+    const ch = line[i] as string;
+    if (ch === '\\') {
+      let count = 0;
+      while (line[i] === '\\') {
+        count += 1;
+        i += 1;
+      }
+      if (line[i] === '"') {
+        current += '\\'.repeat(Math.floor(count / 2));
+        if (count % 2 === 1) {
+          current += '"';
+          i += 1;
+        }
+      } else {
+        current += '\\'.repeat(count);
+      }
+      hasToken = true;
+      continue;
+    }
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i += 2;
+      } else {
+        inQuotes = !inQuotes;
+        i += 1;
+      }
+      hasToken = true;
+      continue;
+    }
+    if (!inQuotes && (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n')) {
+      if (hasToken) {
+        args.push(current);
+        current = '';
+        hasToken = false;
+      }
+      i += 1;
+      continue;
+    }
+    current += ch;
+    hasToken = true;
+    i += 1;
+  }
+  if (hasToken) {
+    args.push(current);
+  }
+  return args;
+}
+
+export interface LaunchArgs {
+  // The value of the last `--model <v>` / `--model=<v>`, if any.
+  model?: string;
+  // True when a host program drives the session over stdin (`--input-format
+  // stream-json`): the desktop app, an IDE extension or an SDK app. Such hosts
+  // pass their model picker as `--model` on every launch.
+  hostDriven: boolean;
+}
+
+/** Reads `--model` and `--input-format` from a launch argument vector (argv[0] the executable). */
+export function parseLaunchArgs(argv: readonly string[]): LaunchArgs {
+  const parsed: LaunchArgs = { hostDriven: false };
+  for (let i = 1; i < argv.length; i += 1) {
+    const arg = argv[i] as string;
+    if (arg === '--') {
+      break;
+    }
+    if (arg === '--model') {
+      // A next argument that looks like a flag is not a value: keep scanning from it.
+      const next = argv[i + 1];
+      if (typeof next === 'string' && !next.startsWith('-')) {
+        parsed.model = next;
+        i += 1;
+      }
+    } else if (arg.startsWith('--model=')) {
+      parsed.model = arg.slice('--model='.length);
+    } else if (arg === '--input-format') {
+      const next = argv[i + 1];
+      if (typeof next === 'string' && !next.startsWith('-')) {
+        parsed.hostDriven = next === 'stream-json';
+        i += 1;
+      }
+    } else if (arg.startsWith('--input-format=')) {
+      parsed.hostDriven = arg.slice('--input-format='.length) === 'stream-json';
+    }
+  }
+  if (typeof parsed.model === 'string' && parsed.model.trim().length === 0) {
+    delete parsed.model;
+  }
+  return parsed;
+}
+
+/**
+ * Whether a readable launch command line pins the model: a `--model` the
+ * person typed, not one a host program passes from its model picker.
+ */
+export function isCommandLinePin(args: LaunchArgs): boolean {
+  return typeof args.model === 'string' && !args.hostDriven;
 }
 
 export function hasStructuralComplexityFloor(

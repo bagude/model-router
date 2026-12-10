@@ -16,8 +16,11 @@ import {
   evaluateJudgment,
   extractPin,
   isControlCommand,
+  isCommandLinePin,
   isLaunchModelPin,
   isShortApproval,
+  parseLaunchArgs,
+  splitWindowsCommandLine,
   parseClassifierJson,
   // @ts-expect-error Node native TypeScript requires explicit .ts extensions
 } from './policy.ts';
@@ -218,7 +221,18 @@ interface SessionStartFacts {
   turns: number;
   sessionModel?: string;
   settingsModel?: string;
+  // ANTHROPIC_MODEL: a standing default like the settings model, not a pin.
+  envModel?: string;
 }
+
+interface LaunchPin {
+  pinned: boolean;
+  why: string;
+}
+
+// Reading the launch command line costs about 1 s on Windows (PowerShell + CIM, measured
+// on 2.1.336); past this the child is killed and the read fails open.
+const LAUNCH_ARGV_TIMEOUT_MS = 5_000;
 
 /**
  * What `session.start` cannot say on its own. Since Claude Code 2.1.335 its
@@ -242,7 +256,85 @@ async function readSessionStartFacts($: any): Promise<SessionStartFacts> {
     const model = await $.settings.read({ key: 'model' });
     if (typeof model === 'string') facts.settingsModel = model;
   } catch {}
+  try {
+    const model = await $.env.get('ANTHROPIC_MODEL');
+    if (typeof model === 'string' && model.trim().length > 0) facts.envModel = model;
+  } catch {}
   return facts;
+}
+
+/**
+ * The Claude Code process's own argument vector, read from the OS by the pid
+ * the engine gives hooks (`CLAUDE_PID`), since the mod API exposes no argv.
+ * Windows: PowerShell + CIM `Win32_Process.CommandLine`; Linux and WSL:
+ * `/proc/<pid>/cmdline`; macOS: `ps -o args=` (split on whitespace, so a
+ * quoted argument with spaces is split too). Null when anything fails or
+ * times out: the caller falls back.
+ */
+async function readLaunchArgv($: any): Promise<string[] | null> {
+  try {
+    const env = await $.process.hookEnv();
+    const pid = typeof env?.CLAUDE_PID === 'string' ? env.CLAUDE_PID.trim() : '';
+    if (!/^\d+$/.test(pid)) return null;
+    const info = await $.session.info();
+    const platform = info?.platform;
+    if (platform === 'windows') {
+      const r = await $.process.run(
+        [
+          'powershell.exe',
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`,
+        ],
+        { timeoutMs: LAUNCH_ARGV_TIMEOUT_MS }
+      );
+      const line = r?.exitCode === 0 ? String(r?.stdout ?? '').trim() : '';
+      return line ? splitWindowsCommandLine(line) : null;
+    }
+    if (platform === 'linux' || platform === 'wsl') {
+      const r = await $.process.run(['cat', `/proc/${pid}/cmdline`], { timeoutMs: LAUNCH_ARGV_TIMEOUT_MS });
+      const raw = r?.exitCode === 0 ? String(r?.stdout ?? '') : '';
+      const argv = raw.split('\u0000');
+      if (argv[argv.length - 1] === '') argv.pop();
+      return argv.length > 0 && raw.length > 0 ? argv : null;
+    }
+    if (platform === 'macos') {
+      const r = await $.process.run(['ps', '-o', 'args=', '-p', pid], { timeoutMs: LAUNCH_ARGV_TIMEOUT_MS });
+      const line = r?.exitCode === 0 ? String(r?.stdout ?? '').trim() : '';
+      return line ? line.split(/\s+/) : null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether the person chose the model at launch. The command line decides when
+ * it can be read: `--model` typed by the person pins, one a host program
+ * passes from its picker (`--input-format stream-json`) does not. When it
+ * cannot be read, compare the session's model with the model it would have
+ * had without `--model` (ANTHROPIC_MODEL, else the settings model) by family.
+ */
+async function decideLaunchPin($: any, facts: SessionStartFacts): Promise<LaunchPin> {
+  const argv = await readLaunchArgv($);
+  if (argv) {
+    const args = parseLaunchArgs(argv);
+    if (isCommandLinePin(args)) {
+      return { pinned: true, why: `--model ${args.model} on the command line` };
+    }
+    return {
+      pinned: false,
+      why: args.hostDriven ? 'host-driven session: its --model is the picker' : 'no --model on the command line',
+    };
+  }
+  const baseline = facts.envModel ?? facts.settingsModel;
+  if (isLaunchModelPin(facts.sessionModel, baseline)) {
+    const from = facts.envModel ? 'ANTHROPIC_MODEL' : 'settings model';
+    return { pinned: true, why: `launch model differs from ${from} ${baseline}` };
+  }
+  return { pinned: false, why: 'command line unreadable; no other-family launch model seen' };
 }
 
 export function register(on: any, options?: RegisterOptions): void {
@@ -252,6 +344,10 @@ export function register(on: any, options?: RegisterOptions): void {
   const allowCrossModelThinkingSwitch = options?.allowCrossModelThinkingSwitch ?? false;
 
   const state = createInitialState();
+  // Main-thread locks matter only when the router may route the main thread.
+  const routesMainThread = mode !== 'off' && strategy !== 'subagents-only';
+  // Whether --model was chosen at launch; decided once per process, kept across /clear.
+  let launchPin: LaunchPin | null = null;
   let lastStepModel: string | undefined;
   // Full context size (input + cacheRead + cacheWrite) of the last main-thread step. turn.complete
   // usage is the sum over every step of the turn, so adding cache reads across steps would count
@@ -312,11 +408,15 @@ export function register(on: any, options?: RegisterOptions): void {
       lastStepModel = undefined;
       lastStepContextTokens = undefined;
       // A clear starts a new conversation, not a resume, but the session still runs on the
-      // model chosen at launch: keep that lock (the router never changes $.session.model()).
-      const facts = await readSessionStartFacts($);
-      if (isLaunchModelPin(facts.sessionModel, facts.settingsModel)) {
-        state.lockedByUser = true;
-        state.source = 'cli_flag';
+      // model chosen at launch: keep that lock. The launch decision is made once per process.
+      if (routesMainThread) {
+        if (!launchPin) {
+          launchPin = await decideLaunchPin($, await readSessionStartFacts($));
+        }
+        if (launchPin.pinned) {
+          state.lockedByUser = true;
+          state.source = 'cli_flag';
+        }
       }
       await emit(
         $,
@@ -407,23 +507,26 @@ export function register(on: any, options?: RegisterOptions): void {
     resetRouteState(state, typeof e?.sessionId === 'string' ? e.sessionId : undefined);
     lastStepModel = undefined;
     lastStepContextTokens = undefined;
+    launchPin = null;
     const facts = await readSessionStartFacts($);
     // `isResumed` / `messageCount` / `cliModel` are kept for engines that send them.
     if (e?.isResumed || (e?.messageCount ?? 0) > 0 || facts.turns > 0) {
       state.lockedByUser = true;
       state.source = 'resumed_default';
     }
-    if (
-      (typeof e?.cliModel === 'string' && e.cliModel.trim().length > 0) ||
-      isLaunchModelPin(facts.sessionModel, facts.settingsModel)
-    ) {
+    if (typeof e?.cliModel === 'string' && e.cliModel.trim().length > 0) {
+      launchPin = { pinned: true, why: `--model ${e.cliModel} (session.start)` };
+    } else if (routesMainThread) {
+      launchPin = await decideLaunchPin($, facts);
+    }
+    if (launchPin?.pinned) {
       state.lockedByUser = true;
       state.source = 'cli_flag';
     }
     if (state.lockedByUser && mode !== 'off') {
       const why =
-        state.source === 'cli_flag'
-          ? `launch model differs from settings model ${facts.settingsModel ?? '(none)'}`
+        state.source === 'cli_flag' && launchPin
+          ? launchPin.why
           : 'resumed session';
       try {
         await $.ui.log(`[router] locked to ${facts.sessionModel ?? 'session model'} (${state.source}: ${why})`);
