@@ -239,7 +239,7 @@ export function buildStandardsInjection(
   }
 
   if (pack.guidelines && pack.guidelines.trim().length > 0) {
-    lines.push('', pack.guidelines.trim().slice(0, 2400));
+    lines.push('', pack.guidelines.trim());
   }
 
   if (opts.isNewProject && pack.requireUserChoiceOnNew && (pack.approvedStacks?.length ?? 0) > 1) {

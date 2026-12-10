@@ -20,5 +20,5 @@ Use this skill to add a new company standard (for example `web-app`, `mobile-app
    - Or inside a forked plugin's `plugins/standards/packs/<pack-id>/`
 3. **Write two clean files** in `<target>/<pack-id>/`:
    - `pack.json` with `id`, `title`, `intentDescription`, `requireUserChoiceOnNew`, `detect` (`files`, `packageDeps`), `approvedStacks`, and `guards` (`blockBashPatterns`, `blockWriteFiles`).
-   - `guidelines.md` (concise, under 2,400 chars) detailing approved frameworks, deployment essentials, and `.claude/brief.md` conventions.
+   - `guidelines.md` (concise) detailing approved frameworks, deployment essentials, and `.claude/brief.md` conventions.
 4. **Confirm** that `standards` will auto-discover the new pack on the very next session with zero code changes.

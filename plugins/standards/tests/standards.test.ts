@@ -315,4 +315,33 @@ describe('standards plugin integration scenarios', () => {
       }
     }
   );
+
+  test(
+    'Scenario 6: long pack guidelines are injected whole at prompt.submit (no character limit)',
+    { options: { mode: 'enforce', packsDir: '/company/packs' } },
+    async ($: any, on: any) => {
+      const guidelines = `${'- keep the app on the approved stack.\n'.repeat(250)}GUIDE-END`;
+      expect(guidelines.length).toBeGreaterThan(9000);
+      const { submittedPrompts } = setupStubs(on, {
+        '/company/packs/index.json': JSON.stringify({ packs: ['long-pack'] }),
+        '/company/packs/long-pack/pack.json': JSON.stringify({
+          id: 'long-pack',
+          title: 'Long Guidelines Pack',
+          intentDescription: 'Building an internal app',
+          requireUserChoiceOnNew: false,
+        }),
+        '/company/packs/long-pack/guidelines.md': guidelines,
+      });
+      on('model.complete', () => ({
+        value: {
+          isAnswered: true,
+          text: JSON.stringify({ packId: 'long-pack', isNewProject: true, certainty: 'high' }),
+        },
+      }));
+
+      await $.session.start({ cwd: '/workspace' });
+      await $.prompt.submit({ text: 'Build an internal app for vendor approvals' });
+      expect((submittedPrompts[0] ?? '').includes(guidelines)).toBe(true);
+    }
+  );
 });
