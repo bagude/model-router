@@ -11,8 +11,8 @@
  * 2. Fingerprints `<cwd>` (existing stack files / package.json deps vs greenfield empty dir).
  * 3. Writes `${CLAUDE_PLUGIN_DATA}/packs-bundle.json` so the sandboxed mod (`register.ts`)
  *    loads every dropped-in company pack automatically with zero manual index editing!
- * 4. Injects matching repo guidelines + `.claude/brief.md` + `.claude/handoff/latest.md`
- *    (strictly capped at 4,000 chars; injects nothing heavy on greenfield folders!).
+ * 4. Injects the detected pack's guidelines whole, then `.claude/brief.md` + `.claude/handoff/latest.md`
+ *    (the brief and handoff together capped at 4,000 chars; injects nothing heavy on greenfield folders!).
  */
 
 import fs from 'node:fs';
@@ -21,6 +21,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+/** Cap on `.claude/brief.md` and `.claude/handoff/latest.md` together. The pack is not counted. */
 export const MAX_CONTEXT_CHARS = 4000;
 const TRUNCATION_NOTICE = '\n...[truncated]';
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -210,15 +211,19 @@ export async function runSessionStart({
         (ws.detectedPack.guidelines || '')
     );
   }
+  // The pack goes in whole; the brief and handoff have their own cap.
+  const memory = [];
   if (ws.brief) {
-    sections.push(`# Project Memory Brief (.claude/brief.md)\n\n${ws.brief}`);
+    memory.push(`# Project Memory Brief (.claude/brief.md)\n\n${ws.brief}`);
   }
   if (ws.handoff) {
-    sections.push(`# Latest Session Handoff (.claude/handoff/latest.md)\n\n${ws.handoff}`);
+    memory.push(`# Latest Session Handoff (.claude/handoff/latest.md)\n\n${ws.handoff}`);
+  }
+  if (memory.length > 0) {
+    sections.push(truncateText(memory.join('\n\n---\n\n'), MAX_CONTEXT_CHARS));
   }
 
-  const additionalContext =
-    sections.length > 0 ? truncateText(sections.join('\n\n---\n\n'), MAX_CONTEXT_CHARS) : '';
+  const additionalContext = sections.length > 0 ? sections.join('\n\n---\n\n') : '';
 
   return { packs, ws, additionalContext };
 }

@@ -88,6 +88,18 @@ describe('standards packs.ts pure helpers', () => {
     assert.ok(!existing.includes('PERSISTENT MEMORY:'));
   });
 
+  test('buildStandardsInjection injects long guidelines whole (no character limit)', () => {
+    const guidelines = Array.from({ length: 500 }, (_, i) => `- rule ${i + 1}: keep the app on the approved stack.`)
+      .join('\n')
+      .concat('\nGUIDE-END');
+    assert.ok(guidelines.length > 20000);
+    const injected = buildStandardsInjection(
+      { ...WEB_APP_PACK, guidelines: `\n${guidelines}\n` },
+      { isNewProject: false, autoMemory: false, mode: 'enforce' }
+    );
+    assert.ok(injected.includes(`\n${guidelines}\n</company_standards>`));
+  });
+
   test('checkToolGuard matches both flat live tool.call events and nested e.input events', () => {
     // Flat Claude Code 2.1.333+ Bash event
     const flatVite = checkToolGuard(WEB_APP_PACK, {
@@ -239,7 +251,7 @@ describe('standards session-start.mjs layered auto-discovery & repo fingerprinti
     }
   });
 
-  test('runSessionStart detects Next.js repo, loads .claude/brief.md, and enforces 4,000-char cap', async () => {
+  test('runSessionStart detects Next.js repo, loads the pack whole and caps .claude/brief.md at 4,000 chars', async () => {
     const root = await makeTempDir('gp-nextjs-');
     try {
       const repo = path.join(root, 'portal');
@@ -267,8 +279,13 @@ describe('standards session-start.mjs layered auto-discovery & repo fingerprinti
       assert.equal(result.ws.hasBrief, true);
       assert.ok(result.additionalContext.includes('Active Company Standards:'));
       assert.ok(result.additionalContext.includes('Project Memory Brief'));
-      assert.ok(result.additionalContext.length <= MAX_CONTEXT_CHARS);
-      assert.ok(result.additionalContext.endsWith('...[truncated]'));
+      const webGuidelines = (
+        await fs.readFile(new URL('../packs/web-app/guidelines.md', import.meta.url), 'utf8')
+      ).trim();
+      assert.ok(result.additionalContext.includes(webGuidelines));
+      const briefBlock = result.additionalContext.slice(result.additionalContext.indexOf('# Project Memory Brief'));
+      assert.ok(briefBlock.length <= MAX_CONTEXT_CHARS);
+      assert.ok(briefBlock.endsWith('...[truncated]'));
 
       const bundle = JSON.parse(await fs.readFile(path.join(dataDir, 'packs-bundle.json'), 'utf8'));
       assert.equal(bundle.detectedPackId, 'web-app');
@@ -324,6 +341,50 @@ describe('standards session-start.mjs layered auto-discovery & repo fingerprinti
       await runSessionStart({ ...args, refresh: true });
       bundle = await readBundle();
       assert.equal(bundle.detectedPackId, 'org-web');
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test('runSessionStart injects a long detected pack whole; the pack takes no room from the brief cap', async () => {
+    const root = await makeTempDir('gp-detected-');
+    try {
+      const cwd = path.join(root, 'repo');
+      const packDir = path.join(cwd, '.standards', 'packs', 'example-app');
+      await fs.mkdir(path.join(cwd, 'app', 'example_platform'), { recursive: true });
+      await fs.writeFile(path.join(cwd, 'app', 'example_platform', '__init__.py'), '');
+      await fs.mkdir(packDir, { recursive: true });
+      await fs.writeFile(
+        path.join(packDir, 'pack.json'),
+        JSON.stringify({
+          id: 'example-app',
+          title: 'Example app',
+          intentDescription: 'Building an app in a factory repository',
+          detect: { files: ['app/example_platform/__init__.py'] },
+        })
+      );
+      const guidelines = `${'- keep the app on the approved stack.\n'.repeat(320)}GUIDE-END`;
+      assert.ok(guidelines.length > 12000);
+      await fs.writeFile(path.join(packDir, 'guidelines.md'), guidelines);
+
+      // A 3,000-character brief fits its own cap and comes through whole beside the long pack.
+      await fs.mkdir(path.join(cwd, '.claude'), { recursive: true });
+      const brief = `${'b'.repeat(2991)}BRIEF-END`;
+      await fs.writeFile(path.join(cwd, '.claude', 'brief.md'), brief);
+      const args = { cwd, pluginDataDir: '', homeDir: path.join(root, 'home'), customPacksDir: '' };
+      let result = await runSessionStart(args);
+      assert.equal(result.ws.detectedPack?.id, 'example-app');
+      assert.ok(result.additionalContext.includes(guidelines));
+      assert.ok(result.additionalContext.includes(brief));
+      assert.ok(!result.additionalContext.includes('...[truncated]'));
+
+      // A 6,000-character brief is cut at its own 4,000 cap; the pack stays whole.
+      await fs.writeFile(path.join(cwd, '.claude', 'brief.md'), `${'b'.repeat(5991)}BRIEF-END`);
+      result = await runSessionStart(args);
+      assert.ok(result.additionalContext.includes(guidelines));
+      const briefBlock = result.additionalContext.slice(result.additionalContext.indexOf('# Project Memory Brief'));
+      assert.equal(briefBlock.length, MAX_CONTEXT_CHARS);
+      assert.ok(briefBlock.endsWith('...[truncated]'));
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }

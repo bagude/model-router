@@ -4,7 +4,7 @@ Prevent teams (and Claude) from starting projects on unapproved or un-deployable
 
 `standards` turns any folder of plain JSON + Markdown **Standards Packs** into an active Claude Code enforcement layer — without writing or editing any TypeScript:
 
-1. **Repo Auto-Detection (`SessionStart`):** Scans the workspace for stack files and dependencies, then loads matching company guidelines along with `.claude/brief.md` and `.claude/handoff/latest.md` (strictly capped at `4,000` chars).
+1. **Repo Auto-Detection (`SessionStart`):** Scans the workspace for stack files and dependencies, then loads the matching pack's guidelines whole, along with `.claude/brief.md` and `.claude/handoff/latest.md` (those two capped at `4,000` chars together). Claude Code (2.1.336, measured) turns SessionStart hook context over about 10,000 characters into a short preview and a file path.
 2. **Turn-1 Intent Routing (`prompt.submit`):** On a fresh/greenfield prompt, runs a fast `Haiku` (`effort: "low"`) intent check (~$0.00003/call) and automatically injects `<company_standards>` constraints before Claude writes a single line of code — even if the user never invoked a skill.
 3. **Hard Scaffold Guardrails (`tool.call`):** In `enforce` mode *(default)*, intercepts unapproved scaffold commands (e.g., `create-vite`, `flask`, `express`) or forbidden config files (`vite.config.ts`) and returns a clear redirect pointing Claude straight to your approved stacks.
 4. **Persistent Project Memory (`.claude/brief.md` + `PreCompact`):** Nudges Claude to stamp `.claude/brief.md` with the chosen stack and deployment target and preserves the active standards across compaction.
