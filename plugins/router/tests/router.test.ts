@@ -57,7 +57,16 @@ function asPluginRecord(payload: any): {
   return { to: payload?.to, event: String(payload?.event ?? ''), attributes: attrs, props: payload?.props };
 }
 
-function setupCommonStubs(on: any, opts?: { skipToolCall?: boolean }) {
+interface SessionStubs {
+  // $.session.turns(): user prompts already in the transcript (0 fresh, > 0 resumed).
+  turns?: number;
+  // $.session.model(): the main loop's model as a full id.
+  sessionModel?: string;
+  // $.settings.read(): the merged settings; `model` absent when undefined.
+  settingsModel?: string;
+}
+
+function setupCommonStubs(on: any, opts?: { skipToolCall?: boolean; session?: SessionStubs }) {
   const metrics: Array<{ event: string; attributes: Record<string, unknown> }> = [];
   const uiLogs: string[] = [];
   const raw: Array<ReturnType<typeof asPluginRecord>> = [];
@@ -74,6 +83,17 @@ function setupCommonStubs(on: any, opts?: { skipToolCall?: boolean }) {
   });
   on('command.run', (_$: any, e: any) => e);
   on('session.start', (_$: any, e: any) => e);
+  // Defaults: a fresh session on the settings model, so session.start locks nothing.
+  const session = opts?.session ?? {};
+  on('session.turns', () => ({ value: session.turns ?? 0 }));
+  on('session.model', () => ({ value: session.sessionModel ?? 'claude-sonnet-5-5' }));
+  on('settings.read', () => ({
+    value: 'settingsModel' in session
+      ? session.settingsModel === undefined
+        ? {}
+        : { model: session.settingsModel }
+      : { model: 'sonnet' },
+  }));
   on('prompt.submit', (_$: any, e: any) => e);
   on('turn.complete', (_$: any, e: any) => ({ text: String(e?.answer ?? 'ok') }));
   on('config.set', (_$: any, e: any) => e);
@@ -1519,6 +1539,170 @@ describe('router plugin integration scenarios', () => {
       const complete = metrics.find((m) => m.event === 'router_turn_complete');
       expect(complete?.attributes.total_context_tokens).toBe(52_504);
       expect(metrics.some((m) => m.event === 'router_startup_context_bloat')).toBe(false);
+    }
+  );
+});
+
+// session.start as Claude Code 2.1.335+ sends it: only these three fields. Resume and
+// the launch model are read from $.session.turns(), $.session.model() and $.settings.read().
+const REAL_SESSION_START = { cwd: 'C:\\work\\app', surface: null, isInteractive: false };
+
+const RISKY_TURN_ONE = 'Deploy the app to production today.';
+
+// Runs one risky turn 1 after a real session.start; reports what the router did with it.
+async function startThenRiskyTurn($: any, on: any, session: SessionStubs) {
+  const { uiLogs } = setupCommonStubs(on, { session });
+  const stepEvents: any[] = [];
+  let classifierCalls = 0;
+  on('model.complete', () => {
+    classifierCalls += 1;
+    return {
+      value: {
+        isAnswered: true,
+        text: JSON.stringify({
+          tier: 'routine',
+          certainty: 'high',
+          scope: 'multi_file',
+          risk_action: 'prod_mutation',
+        }),
+      },
+    };
+  });
+  on('turn.step', async function* (_$: any, e: any) {
+    stepEvents.push(e);
+    yield { kind: 'text', index: 0, text: 'ok' };
+    return { answer: 'ok', toolUses: [], usage: { inputTokens: 900, outputTokens: 50 } };
+  });
+
+  await $.session.start(REAL_SESSION_START);
+  await $.prompt.submit({ text: RISKY_TURN_ONE });
+  await consumeTurnStep($, { model: session.sessionModel ?? 'claude-sonnet-5-5', messages: [] });
+  return { uiLogs, stepEvents, classifierCalls: () => classifierCalls };
+}
+
+describe('session.start locks (resume guard and launch-model pin)', () => {
+  test(
+    'fresh session on the settings model (sonnet / claude-sonnet-5-5) is not locked: turn-1 risk still routes',
+    { options: { strategy: 'balanced' } },
+    async ($: any, on: any) => {
+      const run = await startThenRiskyTurn($, on, {
+        turns: 0,
+        sessionModel: 'claude-sonnet-5-5',
+        settingsModel: 'sonnet',
+      });
+      expect(run.classifierCalls()).toBe(1);
+      expect(run.stepEvents[0].model).toBe('opus');
+      expect(run.uiLogs.some((l) => l.includes('[router] locked'))).toBe(false);
+    }
+  );
+
+  test(
+    'resumed session ($.session.turns() > 0) keeps its model: no classifier call, step untouched',
+    { options: { strategy: 'balanced' } },
+    async ($: any, on: any) => {
+      const run = await startThenRiskyTurn($, on, {
+        turns: 1,
+        sessionModel: 'claude-sonnet-5-5',
+        settingsModel: 'sonnet',
+      });
+      expect(run.classifierCalls()).toBe(0);
+      expect(run.stepEvents[0].model).toBe('claude-sonnet-5-5');
+      expect(run.stepEvents[0].effort).toBe(undefined);
+      expect(run.uiLogs.some((l) => l.includes('resumed_default'))).toBe(true);
+    }
+  );
+
+  test(
+    'launch model of another family than the settings model (--model haiku over sonnet) is locked as cli_flag',
+    { options: { strategy: 'balanced' } },
+    async ($: any, on: any) => {
+      const run = await startThenRiskyTurn($, on, {
+        turns: 0,
+        sessionModel: 'claude-haiku-5-5',
+        settingsModel: 'sonnet',
+      });
+      expect(run.classifierCalls()).toBe(0);
+      expect(run.stepEvents[0].model).toBe('claude-haiku-5-5');
+      expect(run.uiLogs.some((l) => l.includes('cli_flag'))).toBe(true);
+    }
+  );
+
+  test(
+    'launch model of the same family as the settings model (--model sonnet over sonnet) is not detected',
+    { options: { strategy: 'balanced' } },
+    async ($: any, on: any) => {
+      const run = await startThenRiskyTurn($, on, {
+        turns: 0,
+        sessionModel: 'claude-sonnet-5-5',
+        settingsModel: 'claude-sonnet-5-5',
+      });
+      expect(run.classifierCalls()).toBe(1);
+      expect(run.uiLogs.some((l) => l.includes('[router] locked'))).toBe(false);
+    }
+  );
+
+  test(
+    'with no settings model a launch model cannot be told from the plan default: not locked (known gap)',
+    { options: { strategy: 'balanced' } },
+    async ($: any, on: any) => {
+      const run = await startThenRiskyTurn($, on, {
+        turns: 0,
+        sessionModel: 'claude-haiku-5-5',
+        settingsModel: undefined,
+      });
+      expect(run.classifierCalls()).toBe(1);
+      expect(run.stepEvents[0].model).toBe('opus');
+      expect(run.uiLogs.some((l) => l.includes('[router] locked'))).toBe(false);
+    }
+  );
+
+  test(
+    '/clear keeps the launch-model lock (--model haiku over sonnet): no post-clear Opus escalation',
+    { options: { strategy: 'balanced' } },
+    async ($: any, on: any) => {
+      const run = await startThenRiskyTurn($, on, {
+        turns: 0,
+        sessionModel: 'claude-haiku-5-5',
+        settingsModel: 'sonnet',
+      });
+      await $.command.run({ command: 'clear', args: '' });
+      await $.prompt.submit({ text: RISKY_TURN_ONE });
+      await consumeTurnStep($, { model: 'claude-haiku-5-5', messages: [] });
+      expect(run.classifierCalls()).toBe(0);
+      expect(run.stepEvents[1].model).toBe('claude-haiku-5-5');
+    }
+  );
+
+  test(
+    '/clear on a resumed session on the settings model lifts the resume lock: the next turn routes',
+    { options: { strategy: 'balanced' } },
+    async ($: any, on: any) => {
+      const run = await startThenRiskyTurn($, on, {
+        turns: 2,
+        sessionModel: 'claude-sonnet-5-5',
+        settingsModel: 'sonnet',
+      });
+      expect(run.classifierCalls()).toBe(0);
+      await $.command.run({ command: 'clear', args: '' });
+      await $.prompt.submit({ text: RISKY_TURN_ONE });
+      await consumeTurnStep($, { model: 'claude-sonnet-5-5', messages: [] });
+      expect(run.classifierCalls()).toBe(1);
+      expect(run.stepEvents[1].model).toBe('opus');
+    }
+  );
+
+  test(
+    'a resumed session launched on another model is still locked (cli_flag wins the label)',
+    { options: { strategy: 'balanced' } },
+    async ($: any, on: any) => {
+      const run = await startThenRiskyTurn($, on, {
+        turns: 3,
+        sessionModel: 'claude-haiku-5-5',
+        settingsModel: 'sonnet',
+      });
+      expect(run.classifierCalls()).toBe(0);
+      expect(run.stepEvents[0].model).toBe('claude-haiku-5-5');
+      expect(run.uiLogs.some((l) => l.includes('cli_flag'))).toBe(true);
     }
   );
 });

@@ -15,7 +15,9 @@ import {
   extractPin,
   hasStructuralComplexityFloor,
   isControlCommand,
+  isLaunchModelPin,
   isShortApproval,
+  modelFamily,
   parseClassifierJson,
   sanitizeForClassifier,
 } from '../hooks/policy.ts';
@@ -242,6 +244,32 @@ describe('extractPin, isShortApproval, and isControlCommand', () => {
     assert.equal(isControlCommand('/handoff'), true);
     assert.equal(isControlCommand('refactor auth'), false);
     assert.equal(isControlCommand(''), false);
+  });
+});
+
+describe('modelFamily and isLaunchModelPin (session.start launch-model lock)', () => {
+  it('reads the family from an alias or a full id', () => {
+    assert.equal(modelFamily('sonnet'), 'sonnet');
+    assert.equal(modelFamily('claude-sonnet-5-5'), 'sonnet');
+    assert.equal(modelFamily('Claude-Haiku-5-5'), 'haiku');
+    assert.equal(modelFamily('opus[1m]'), 'opus');
+    assert.equal(modelFamily('claude-fable-5-2'), 'fable');
+    assert.equal(modelFamily('opusplan'), null);
+    assert.equal(modelFamily('default'), null);
+    assert.equal(modelFamily(''), null);
+    assert.equal(modelFamily(undefined), null);
+    assert.equal(modelFamily(42), null);
+  });
+
+  it('locks only when both models are known and their families differ', () => {
+    // Observed on Claude Code 2.1.336 (session model / settings model):
+    assert.equal(isLaunchModelPin('claude-sonnet-5-5', 'sonnet'), false); // no --model
+    assert.equal(isLaunchModelPin('claude-sonnet-5-5', 'sonnet'), false); // --model sonnet
+    assert.equal(isLaunchModelPin('claude-haiku-5-5', 'sonnet'), true); // --model claude-haiku-5-5
+    assert.equal(isLaunchModelPin('claude-haiku-5-5', undefined), false); // no settings model
+    assert.equal(isLaunchModelPin('claude-opus-5-5', undefined), false);
+    assert.equal(isLaunchModelPin(undefined, 'sonnet'), false);
+    assert.equal(isLaunchModelPin('claude-opus-5-5', 'opusplan'), false);
   });
 });
 

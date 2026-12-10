@@ -16,6 +16,7 @@ import {
   evaluateJudgment,
   extractPin,
   isControlCommand,
+  isLaunchModelPin,
   isShortApproval,
   parseClassifierJson,
   // @ts-expect-error Node native TypeScript requires explicit .ts extensions
@@ -213,6 +214,37 @@ async function emit($: any, sinks: TelemetrySinks, metric: RouterMetricEvent): P
   }
 }
 
+interface SessionStartFacts {
+  turns: number;
+  sessionModel?: string;
+  settingsModel?: string;
+}
+
+/**
+ * What `session.start` cannot say on its own. Since Claude Code 2.1.335 its
+ * input is only `{ cwd, surface, isInteractive }`: no `isResumed`,
+ * `messageCount`, `cliModel` or `sessionId`. Ask `$.session` and `$.settings`
+ * instead. Each read fails open (an engine without the call reads as a fresh,
+ * unpinned session).
+ */
+async function readSessionStartFacts($: any): Promise<SessionStartFacts> {
+  const facts: SessionStartFacts = { turns: 0 };
+  try {
+    // User prompts already in the transcript: 0 for a new session, > 0 for --resume / --continue.
+    const turns = await $.session.turns();
+    if (typeof turns === 'number' && Number.isFinite(turns)) facts.turns = turns;
+  } catch {}
+  try {
+    const model = await $.session.model();
+    if (typeof model === 'string') facts.sessionModel = model;
+  } catch {}
+  try {
+    const model = await $.settings.read({ key: 'model' });
+    if (typeof model === 'string') facts.settingsModel = model;
+  } catch {}
+  return facts;
+}
+
 export function register(on: any, options?: RegisterOptions): void {
   const mode = resolveMode(options?.mode);
   const strategy = resolveStrategy(options?.strategy);
@@ -279,6 +311,13 @@ export function register(on: any, options?: RegisterOptions): void {
       resetRouteState(state, typeof e?.sessionId === 'string' ? e.sessionId : undefined);
       lastStepModel = undefined;
       lastStepContextTokens = undefined;
+      // A clear starts a new conversation, not a resume, but the session still runs on the
+      // model chosen at launch: keep that lock (the router never changes $.session.model()).
+      const facts = await readSessionStartFacts($);
+      if (isLaunchModelPin(facts.sessionModel, facts.settingsModel)) {
+        state.lockedByUser = true;
+        state.source = 'cli_flag';
+      }
       await emit(
         $,
         sinks,
@@ -368,13 +407,27 @@ export function register(on: any, options?: RegisterOptions): void {
     resetRouteState(state, typeof e?.sessionId === 'string' ? e.sessionId : undefined);
     lastStepModel = undefined;
     lastStepContextTokens = undefined;
-    if (e?.isResumed || (e?.messageCount ?? 0) > 0) {
+    const facts = await readSessionStartFacts($);
+    // `isResumed` / `messageCount` / `cliModel` are kept for engines that send them.
+    if (e?.isResumed || (e?.messageCount ?? 0) > 0 || facts.turns > 0) {
       state.lockedByUser = true;
       state.source = 'resumed_default';
     }
-    if (typeof e?.cliModel === 'string' && e.cliModel.trim().length > 0) {
+    if (
+      (typeof e?.cliModel === 'string' && e.cliModel.trim().length > 0) ||
+      isLaunchModelPin(facts.sessionModel, facts.settingsModel)
+    ) {
       state.lockedByUser = true;
       state.source = 'cli_flag';
+    }
+    if (state.lockedByUser && mode !== 'off') {
+      const why =
+        state.source === 'cli_flag'
+          ? `launch model differs from settings model ${facts.settingsModel ?? '(none)'}`
+          : 'resumed session';
+      try {
+        await $.ui.log(`[router] locked to ${facts.sessionModel ?? 'session model'} (${state.source}: ${why})`);
+      } catch {}
     }
     return next(e);
   });

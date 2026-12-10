@@ -206,6 +206,45 @@ export function isControlCommand(command?: string): boolean {
   return CONTROL_COMMANDS.has(token);
 }
 
+export type ModelFamily = 'haiku' | 'sonnet' | 'opus' | 'fable';
+
+const MODEL_FAMILIES: readonly ModelFamily[] = ['haiku', 'sonnet', 'opus', 'fable'];
+
+/**
+ * The family of a model alias or full id (`sonnet`, `claude-sonnet-5-5`,
+ * `sonnet[1m]`), or null when it names none or more than one
+ * (`opusplan`, `default`, an empty value).
+ */
+export function modelFamily(model?: unknown): ModelFamily | null {
+  if (typeof model !== 'string') {
+    return null;
+  }
+  const lower = model.trim().toLowerCase();
+  if (lower.length === 0 || lower === 'opusplan') {
+    return null;
+  }
+  const found = MODEL_FAMILIES.filter((family) => lower.includes(family));
+  return found.length === 1 ? (found[0] ?? null) : null;
+}
+
+/**
+ * Whether the session started on a model the user chose at launch (`--model`
+ * or `ANTHROPIC_MODEL`) rather than the settings model.
+ *
+ * The mod API gives no CLI argv, so this compares the session's model
+ * (`$.session.model()`, a full id) with the merged settings `model` (often an
+ * alias), by family. Known gaps, both fail open to routing:
+ * - a launch model of the same family as the settings model is not detected
+ *   (harmless when it is the same model);
+ * - with no settings `model` there is nothing to compare with, since the plan
+ *   default is not exposed, so a launch model is not detected.
+ */
+export function isLaunchModelPin(sessionModel?: unknown, settingsModel?: unknown): boolean {
+  const session = modelFamily(sessionModel);
+  const settings = modelFamily(settingsModel);
+  return session !== null && settings !== null && session !== settings;
+}
+
 export function hasStructuralComplexityFloor(
   rawText: string,
   sanitized: SanitizedPrompt
